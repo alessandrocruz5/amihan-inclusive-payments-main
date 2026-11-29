@@ -78,7 +78,7 @@ def test_sample_case_with_key_reads_sidecars_and_matches_offline(client, store, 
 def test_fresh_upload_with_key_is_read_live(client, store, live_reads, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
     cid = _open(client, "C01")["engine_case_id"]
-    r = client.post(f"/v2/engine/cases/{cid}/documents", files=[("files", ("fresh_upload.png", FRESH_PNG, "image/png"))])
+    r = client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", ("fresh_upload.png", FRESH_PNG, "image/png"))])
     assert r.status_code == 200, r.text
 
     assert live_reads == ["image/png"]
@@ -92,7 +92,7 @@ def test_fresh_upload_with_key_is_read_live(client, store, live_reads, monkeypat
 def test_fresh_upload_offline_is_unreadable(client, store, live_reads, monkeypatch):
     monkeypatch.setenv("DEMO_OFFLINE", "1")
     cid = _open(client, "C01")["engine_case_id"]
-    r = client.post(f"/v2/engine/cases/{cid}/documents", files=[("files", ("fresh_upload.png", FRESH_PNG, "image/png"))])
+    r = client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", ("fresh_upload.png", FRESH_PNG, "image/png"))])
     assert r.status_code == 200, r.text
 
     assert live_reads == []
@@ -106,7 +106,7 @@ def test_uploaded_copy_of_sample_with_key_reads_sidecar(client, store, live_read
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
     cid = _open(client, "C01")["engine_case_id"]
     sample = next(p for p in sorted((app.SAMPLES_20 / "C01").glob("*.png")))
-    r = client.post(f"/v2/engine/cases/{cid}/documents",
+    r = client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"},
                     files=[("files", ("sample_copy.png", sample.read_bytes(), "image/png"))])
     assert r.status_code == 200, r.text
 

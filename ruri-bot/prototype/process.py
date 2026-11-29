@@ -34,6 +34,7 @@ if __name__ == "__main__":  # run as a script: make sure we are inside the proje
 
 from pydantic import BaseModel, ConfigDict  # noqa: E402
 
+import caps
 import lookup
 from app import DOC_TYPES, MODEL, names_match, norm_tokens, sniff, to_block
 from lookup import PH_TZ, Timeline
@@ -207,6 +208,7 @@ def read_document(path: Path, reader: Reader) -> ExtractedDocument:
             label = "offline-sidecar"
             ext = coerce(json.loads(side.read_text()))
         elif reader == "live":
+            caps.take()  # no room under the caps: no call, the document is marked unreadable
             ext = coerce(read_live(data, media).model_dump())
         else:
             ext = read_offline(path)

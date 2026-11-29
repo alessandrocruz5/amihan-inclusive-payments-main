@@ -12,8 +12,10 @@ from fastapi.testclient import TestClient  # noqa: E402
 @pytest.fixture(autouse=True)
 def _no_real_services(monkeypatch):
     for k in ("ANTHROPIC_API_KEY", "DEMO_OFFLINE", "VERCEL_ENV", "DATABASE_URL", "IP_HASH_SALT",
-              "DEMO_PASSWORD"):
+              "DEMO_PASSWORD", "LIVE_CAP_DAILY", "LIVE_CAP_HOURLY_PER_CLIENT"):
         monkeypatch.delenv(k, raising=False)
+    import caps
+    caps.reset_memory()  # each test starts with an empty in-process usage counter
 
 
 @pytest.fixture

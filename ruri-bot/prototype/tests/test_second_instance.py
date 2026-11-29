@@ -64,7 +64,7 @@ def _statuses(view):
 
 
 def _upload(client, cid, name, data):
-    r = client.post(f"/v2/engine/cases/{cid}/documents", files=[("files", (name, data, "image/png"))])
+    r = client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", (name, data, "image/png"))])
     assert r.status_code == 200, r.text
     return r.json()
 

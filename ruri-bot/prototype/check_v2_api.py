@@ -51,6 +51,8 @@ def post_json(path, obj):
 def post_form(path, fields=(), files=()):
     b = uuid.uuid4().hex
     parts = []
+    if files:  # uploads of our own (synthetic) files carry the acknowledgement
+        fields = [*fields, ("synthetic_ack", "1")]
     for k, v in fields:
         parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     for name, data in files:

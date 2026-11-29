@@ -41,6 +41,7 @@ if __name__ == "__main__":  # run as a script: make sure we are inside the proje
 
 from pydantic import BaseModel, ConfigDict  # noqa: E402
 
+import caps
 import lookup
 import process
 from app import MODEL
@@ -413,6 +414,8 @@ def _compose(case_id: str, intake: CaseIntake, items: list[MessageItem], request
         note = f"no {LANG_NAMES[requested]} template; used {LANG_NAMES[template_lang]}"
     if mode == "live" or generate is not None:
         try:
+            if generate is None:
+                caps.take()  # no room under the caps: no call, the template is used
             candidate = (generate or claude_rewrite)(template, requested)
             problems = check_message_text(candidate, items)
             if problems:

@@ -56,3 +56,18 @@ def test_both_screens_served_after_sign_in_with_security_headers(gated, client, 
     r = client.get(path, follow_redirects=False)
     assert r.status_code == 200 and "<html" in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("path, box", [("/", 'id="v1Ack"'), ("/borrower", 'id="visitAck"')])
+def test_both_upload_places_show_the_data_notice_and_the_acknowledgement(client, path, box):
+    page = client.get(path).text
+    assert "Anthropic's Claude API" in page and "does not store them" in page
+    assert box in page and 'type="checkbox"' in page
+    assert "synthetic test documents only" in page
+
+
+def test_shared_script_explains_413_429_503_even_without_json(client):
+    js = client.get("/static/ruri.js").text
+    for code in ("413", "429", "503"):
+        assert code + ":" in js
+    assert "synthetic_ack" in js

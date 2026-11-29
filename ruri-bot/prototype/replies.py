@@ -35,6 +35,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+import caps
 import lookup
 import solution
 
@@ -255,6 +256,8 @@ def interpret(reply_id: str, text: str, outstanding: list[Outstanding], on_file:
     if mode == "live" or live is not None:
         keys = sorted(set(rules) | set(out))
         try:
+            if live is None:
+                caps.take()  # no room under the caps: no call, keywords are used
             links = _validate_live((live or claude_read)(text, keys), text, set(keys), out, on_file, checklist)
             interpreter = "live:test" if live else f"live:{solution.MODEL}"
         except LiveRejected as e:

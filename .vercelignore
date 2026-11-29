@@ -1,0 +1,11 @@
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.case_store
+**/.env*
+!**/.env.example
+.claude
+.scratch
+.impeccable
+docs
+ruri-bot/prototype/tests

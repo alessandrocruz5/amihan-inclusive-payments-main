@@ -192,6 +192,7 @@ class _LiveReading(_Strict):
 def claude_read(text: str, keys: list[str]) -> list[dict]:
     import anthropic  # lazy: offline needs no SDK credentials
     from app import MODEL
+    caps.take()  # reserve first: no room under the caps means no call (keywords are used)
     client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     prompt = (
         "A rural-bank borrower replied to a request for loan documents. Split the reply into the claims it "
@@ -258,8 +259,6 @@ def interpret(reply_id: str, text: str, outstanding: list[Outstanding], on_file:
     if mode == "live" or live is not None:
         keys = sorted(set(rules) | set(out))
         try:
-            if live is None:
-                caps.take()  # no room under the caps: no call, keywords are used
             links = _validate_live((live or claude_read)(text, keys), text, set(keys), out, on_file, checklist)
             interpreter = "live:test" if live else f"live:{solution.MODEL}"
         except LiveRejected as e:

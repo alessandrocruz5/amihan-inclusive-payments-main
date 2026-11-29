@@ -12,8 +12,11 @@ A client is a salted hash (IP_HASH_SALT) of the platform-supplied IP. No raw IP 
 Reserve before the call, so a cap that is hit means no call is made:
 - An upload request reserves all its live document reads up front (`budget(prepaid=n)`). If they do
   not fit, the request fails with 429 before any work. Unused reads are given back afterwards.
-- A message rewrite or reply reading reserves one call just before it is made (`take()`). If none is
-  left, `take()` raises and the caller falls back to its template or keyword reading.
+- Every live function (process.read_live, solution.claude_rewrite, replies.claude_read and the v1
+  app.read_live) calls `take()` right before its model call; model_usage.record() follows the call.
+  `take()` uses a prepaid read if the request has one, else reserves one call. If none is left it
+  raises, no call is made, and the caller falls back (template message, keyword reading, or a
+  document marked unreadable for the officer).
 
 Counter: Postgres (`usage`, migrations/0002_usage.sql) whenever DATABASE_URL is set; each
 reservation runs in one transaction under an advisory lock, so concurrent requests cannot both take

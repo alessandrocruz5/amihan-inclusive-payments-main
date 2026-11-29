@@ -206,6 +206,7 @@ def parse_json(text: str):
 
 def read_live(name: str, data: bytes, media: str):
     import anthropic  # imported lazily so offline mode needs no key
+    caps.take()  # reserved up front by /check; no room means no call
     client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     msg = client.messages.create(
         model=MODEL, max_tokens=500,
@@ -258,11 +259,7 @@ def read_one(name: str, data: bytes):
     if media is None:
         return {**clean({}), "legibility_note": "unsupported file type (use PNG, JPEG, WEBP, GIF or PDF)"}
     try:
-        if mode() == "live":
-            caps.take()  # reserved up front by /check; no room means no call
-            raw = read_live(name, data, media)
-        else:
-            raw = read_offline(name, data, media)
+        raw = read_live(name, data, media) if mode() == "live" else read_offline(name, data, media)
         return clean(raw)
     except Exception as e:  # one bad file must not sink the whole check
         log.warning("read failed: %s", type(e).__name__)  # never log content, names or keys

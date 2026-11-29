@@ -331,6 +331,7 @@ class LiveText(_Strict):
 
 def claude_rewrite(draft: str, lang: str) -> str:
     import anthropic  # lazy: offline mode needs no SDK credentials
+    caps.take()  # reserve first: no room under the caps means no call (the template is sent)
     client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     prompt = (
         f"Rewrite this message from a rural bank to a borrower in {LANG_NAMES[lang]}. Plain, warm and short, "
@@ -416,8 +417,6 @@ def _compose(case_id: str, intake: CaseIntake, items: list[MessageItem], request
         note = f"no {LANG_NAMES[requested]} template; used {LANG_NAMES[template_lang]}"
     if mode == "live" or generate is not None:
         try:
-            if generate is None:
-                caps.take()  # no room under the caps: no call, the template is used
             candidate = (generate or claude_rewrite)(template, requested)
             problems = check_message_text(candidate, items)
             if problems:

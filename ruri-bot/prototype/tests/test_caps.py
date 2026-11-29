@@ -11,53 +11,67 @@ Behaviour under test:
   no call is made and the template or keyword reading is used;
 - sidecar reads, reused extractions and offline mode never count.
 """
+import io
 import threading
+from types import SimpleNamespace
 
 import psycopg
 import pytest
 
 import app
 import process
-import replies
+
 import solution
 
-FRESH = [b"\x89PNG\r\n\x1a\n" + f"fresh synthetic test upload {i}".encode() * 8 for i in range(6)]
-LIVE_READING = {"doc_type": "barangay_clearance", "legible": True, "legibility_note": "",
-                "name_on_document": "Test Person", "issue_date": "2026-11-01", "expiry_date": None}
+def _png(i: int) -> bytes:
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (10 * i, 200, 10)).save(buf, format="PNG")  # real images, not synthetic samples
+    return buf.getvalue()
+
+
+FRESH = [_png(i) for i in range(6)]
 ACK = {"synthetic_ack": "1"}
 PW = "correct horse battery staple"
+USAGE = SimpleNamespace(input_tokens=100, output_tokens=20, cache_creation_input_tokens=0, cache_read_input_tokens=0)
 
 
 @pytest.fixture
 def calls(monkeypatch):
-    """Every stubbed live model call, by kind."""
+    """Replaces anthropic.Anthropic: every model call that reaches the client is counted by kind."""
+    import anthropic
     seen = {"read": 0, "rewrite": 0, "reply": 0, "v1_read": 0}
+    kinds = {"Extraction": "read", "LiveText": "rewrite", "_LiveReading": "reply"}
     lock = threading.Lock()
 
     def bump(kind):
         with lock:
             seen[kind] += 1
 
-    def read_live(data, media):
-        bump("read")
-        return process.Extraction(**process.coerce(LIVE_READING).model_dump())
+    class FakeMessages:
+        def parse(self, *, model, max_tokens, output_format, messages):
+            bump(kinds[output_format.__name__])
+            name, prompt = output_format.__name__, messages[0]["content"]
+            if name == "Extraction":
+                out = process.Extraction(**process.coerce(
+                    {"doc_type": "barangay_clearance", "legible": True, "name_on_document": "Test Person",
+                     "issue_date": "2026-11-01"}).model_dump())
+            elif name == "LiveText":  # hand the draft back unchanged
+                out = output_format(message=prompt.split("<draft>\n", 1)[1].rsplit("\n</draft>", 1)[0])
+            else:
+                out = output_format(links=[])
+            return SimpleNamespace(parsed_output=out, stop_reason="end_turn", model=model, usage=USAGE)
 
-    def rewrite(draft, lang):
-        bump("rewrite")
-        return draft
+        def create(self, *, model, max_tokens, messages):  # the v1 reader
+            bump("v1_read")
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text='{"doc_type": "other", "legible": true}')],
+                                   model=model, usage=USAGE)
 
-    def reply(text, keys):
-        bump("reply")
-        return []
+    class FakeClient:
+        def __init__(self, *a, **kw):
+            self.messages = FakeMessages()
 
-    def v1_read(name, data, media):
-        bump("v1_read")
-        return {"doc_type": "other", "legible": True}
-
-    monkeypatch.setattr(process, "read_live", read_live)
-    monkeypatch.setattr(solution, "claude_rewrite", rewrite)
-    monkeypatch.setattr(replies, "claude_read", reply)
-    monkeypatch.setattr(app, "read_live", v1_read)
+    monkeypatch.setattr(anthropic, "Anthropic", FakeClient)
     seen["total"] = lambda: seen["read"] + seen["rewrite"] + seen["reply"] + seen["v1_read"]
     return seen
 

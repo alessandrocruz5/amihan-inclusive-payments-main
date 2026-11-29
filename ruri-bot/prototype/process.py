@@ -163,6 +163,7 @@ class ReaderDeclined(Exception):
 
 def read_live(data: bytes, media: str) -> Extraction:
     import anthropic  # lazy: offline mode needs no SDK credentials
+    caps.take()  # reserve first: no room under the caps means no call (read_document marks it unreadable)
     client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     resp = client.messages.parse(
         model=MODEL, max_tokens=16000, output_format=Extraction,
@@ -210,7 +211,6 @@ def read_document(path: Path, reader: Reader) -> ExtractedDocument:
             label = "offline-sidecar"
             ext = coerce(json.loads(side.read_text()))
         elif reader == "live":
-            caps.take()  # no room under the caps: no call, the document is marked unreadable
             ext = coerce(read_live(data, media).model_dump())
         else:
             ext = read_offline(path)

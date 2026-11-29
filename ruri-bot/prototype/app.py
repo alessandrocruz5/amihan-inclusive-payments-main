@@ -759,6 +759,7 @@ class OfficerDecisionRequest(BaseModel):
     loan_file_sha256: str      # the version the officer reviewed; a newer file returns 409
     reason: str = ""
     items: list[str] = []      # checklist item ids, for more_info_requested only
+    underwriting_reviewed: bool = False  # the officer reviewed Higala's underwriting result (required to approve or decline)
 
 
 @app.post("/v2/engine/cases", status_code=201)
@@ -839,7 +840,8 @@ def engine_officer_decision(request: Request, case_id: str, body: OfficerDecisio
     # "more info requested" writes a borrower message: a live rewrite if the caps allow, else the
     # template. Nothing is reserved up front, so the officer's own decision is always recordable.
     return _engine_view(with_live_budget(request, _engine_call, eng.record_officer_decision, case_id, body.officer,
-                                         body.decision, body.loan_file_sha256, reason=body.reason, items=body.items))
+                                         body.decision, body.loan_file_sha256, reason=body.reason, items=body.items,
+                                         underwriting_reviewed=body.underwriting_reviewed))
 
 
 @app.get("/v2/engine/cases/{case_id}/metrics")

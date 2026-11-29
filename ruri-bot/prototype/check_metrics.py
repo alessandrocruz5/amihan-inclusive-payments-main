@@ -151,11 +151,11 @@ store = case_store.scratch_store(store_dir)  # a fresh Postgres schema when DATA
 eng = case_engine.CaseEngine(store)
 x = eng.open_case("C03")
 eng.record_officer_view(x.case_id, "o")
-eng.record_officer_decision(x.case_id, "o", "approved", eng.get(x.case_id).visits[-1].loan_file_sha256)
+eng.record_officer_decision(x.case_id, "o", "approved", eng.get(x.case_id).visits[-1].loan_file_sha256, underwriting_reviewed=True)
 y = eng.open_case("C12")
 eng.submit_documents(y.case_id, [str(S / "followups/C12/04_barangay_clearance_v2.png")])
 eng.record_officer_view(y.case_id, "o")
-eng.record_officer_decision(y.case_id, "o", "approved", eng.get(y.case_id).visits[-1].loan_file_sha256)
+eng.record_officer_decision(y.case_id, "o", "approved", eng.get(y.case_id).visits[-1].loan_file_sha256, underwriting_reviewed=True)
 z = eng.open_case("C19")
 eng.record_officer_view(z.case_id, "o")
 eng.record_officer_decision(z.case_id, "o", "more_info_requested", eng.get(z.case_id).visits[-1].loan_file_sha256,

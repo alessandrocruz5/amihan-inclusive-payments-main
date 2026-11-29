@@ -491,9 +491,13 @@ def chk_income_plausibility(rule, ctx: Ctx):
         if avg > 0 and declared <= limit * avg:
             continue
         ratio = f"{declared / avg:.1f}x" if avg > 0 else "no observed inflow"
+        # Worded as a prompt for a conversation, not a limit: farm income is seasonal and often paid in
+        # cash at harvest, so low deposits between harvests are expected (see MAN-AGRI-S4.3).
         out.append(_flag(rule, d.file, [f"{d.file}#amounts.declared_monthly_income"] + [x.deposit_id for x in window],
-                         f"declared {peso(declared)}/month vs average observed inflow {peso(avg)} over "
-                         f"{len(window)} month(s) ({ratio}; policy maximum {limit}x). Evidence only, not a score."))
+                         f"application declares {peso(declared)}/month; deposits on record average {peso(avg)}/month "
+                         f"over {len(window)} month(s) ({ratio}, above the {limit}x review threshold). Farm income is "
+                         f"seasonal and often paid in cash at harvest: ask how the borrower is paid. "
+                         f"A prompt for the officer, not a score."))
     return out
 
 
@@ -652,7 +656,9 @@ def process_case(intake: CaseIntake, as_of: Optional[date] = None, reader: Optio
             deps = r.params.get("depends_on") or []
             blocked = [d for d in deps if d in failed or d in skipped]
             fn = CHECKS.get(r.rule_id)
-            if blocked:
+            if r.params.get("enabled") is False:
+                out = "switched off in policy.yaml by the policy owner (enabled: false)"
+            elif blocked:
                 out = f"depends on {', '.join(blocked)}, which did not pass"
             elif fn is None:
                 out = "no checker implemented for this rule: needs officer review"

@@ -150,8 +150,14 @@ tamper_checks:
     # Average monthly inflow over the last `window_months` full months on record (fewer if
     # the account is younger). Flag when declared > max_ratio x that average.
     window_months: 6
-    max_ratio: 3.0
+    max_ratio: 3.0          # a review threshold that prompts a conversation, not an eligibility limit
     # Evidence only: this is not a credit score and must not be used as one.
+    # POLICY OWNER SIGN-OFF NEEDED BEFORE THE PILOT: this is the closest check to an underwriting
+    # signal, and Higala's rules engine already does underwriting. If the bank does not want it,
+    # set `enabled: false`: the check is then reported as "not checked" in every loan file and no
+    # flag is raised. The cash-flow evidence note (observed deposits) is not affected.
+    enabled: true
+    signoff: pending
     outcome: needs_officer_verification
 
 core_banking_checks:

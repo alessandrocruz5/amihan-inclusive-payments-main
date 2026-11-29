@@ -43,6 +43,23 @@
   /* the intake queue holds 20 cases: cap it so the opening row stays balanced */
   .capped { max-height:420px; overflow:auto; }
   .capped th { position:sticky; top:0; z-index:1; }
+  /* Higala handoff: where the Officer decision sits */
+  /* stacked: it sits in the narrow decision column */
+  .handoff { display:flex; flex-direction:column; gap:2px; margin:4px 0 12px; max-width:60ch; }
+  .handoff > span:not(.arrow) { border:1px solid var(--hair); padding:8px 10px; background:var(--paper-2); font-weight:700; font-size:14px; color:var(--ink); }
+  .handoff small { display:block; font-weight:400; color:var(--ink-3); font-size:12.5px; margin-top:2px; }
+  .handoff .you { border:1.5px solid var(--ink); background:var(--paper); }
+  .handoff .arrow { padding-left:12px; line-height:1.2; color:var(--ink-3); font-family:var(--mono); }
+  label.check { display:flex; gap:10px; align-items:flex-start; font-weight:600; margin:0 0 14px; cursor:pointer; font-size:15px; }
+  label.check input { flex:none; margin:1px 0 0; }
+  /* cash-flow evidence is not a sign of alteration: drawn neutral, in ink */
+  .flag.cashflow { border-color:var(--ink); }
+  /* guided demo */
+  #demo { margin-bottom:16px; }
+  #demo .step { font-size:12.5px; font-weight:700; color:var(--ink-3); text-transform:uppercase; letter-spacing:.04em; display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin-top:12px; }
+  #demo .stamp { color:var(--red); }
+  #demo h3 { margin-top:10px; }
+  #demo pre { margin-top:8px; }
 </style>
 <script>
 // Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
@@ -63,6 +80,16 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
   <h1>Agri loan files</h1>
   <p class="lede">RuriBot collects every document in one visit, checks it, and hands a <b>cited Loan file</b> to the loan officer. Only a person records the Officer decision.</p>
   <div id="banner" hidden></div>
+
+  <!-- guided demo: the whole Agent loop, one step at a time, on synthetic case C10 -->
+  <section class="sheet" id="demo" aria-labelledby="hDemo">
+    <div class="row top between">
+      <h2 id="hDemo" style="margin:0">Guided demo: one Loan file, start to finish</h2>
+      <div class="row top"><button id="demoStart" class="alt small" type="button">Start</button> <button id="demoNext" class="small" type="button" hidden>Next step</button></div>
+    </div>
+    <div id="demoBody"><p class="note" style="margin:8px 0 0">Walks through the whole loop on synthetic case C10: plan, act, check, ask, a chat reply, two return visits, policy search, and the Officer decision after Higala's underwriting rules. Borrower steps are sent as the Borrower view would send them; each step says which box of the diagram it shows.</p></div>
+    <div id="demoErr" class="err" role="alert"></div>
+  </section>
 
   <nav class="tabs" role="tablist" aria-label="Officer screen">
     <button role="tab" data-view="officer" aria-selected="true">Cases</button>
@@ -145,6 +172,14 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
                 <label>Ask the borrower to bring</label>
                 <div class="items" id="actItemList"></div>
                 <p class="note">The borrower gets one message in their language listing these items with their policy clauses. Your reason below is not sent to the borrower.</p>
+              </div>
+              <div id="actUwBox" hidden>
+                <div class="handoff" aria-label="Where this decision sits">
+                  <span>Loan file<small>RuriBot: facts and citations, no score</small></span><span class="arrow" aria-hidden="true">↓</span>
+                  <span>Higala underwriting rules<small>existing system, as today</small></span><span class="arrow" aria-hidden="true">↓</span>
+                  <span class="you">Your decision<small>approve or decline</small></span>
+                </div>
+                <label class="check"><input type="checkbox" id="actUw"> I reviewed this Loan file's result in Higala's underwriting rules</label>
               </div>
               <label for="actReason">Reason <span class="note" id="actReasonHint" style="font-weight:400"></span></label>
               <textarea id="actReason" rows="3" maxlength="1000"></textarea>
@@ -337,7 +372,7 @@ function reveal() { if (activeView === 'officer') $('lf').scrollIntoView({ block
 
 const viewed = new Set();  // log each (case, visit) once per page load
 async function logOfficerView() {
-  if (!current || activeView !== 'officer') return;
+  if (!current || activeView !== 'officer' || demoHold) return;
   // re-logged when new borrower replies arrive, so "replies for officer" counts only unseen ones
   const r = current.rounds[current.rounds.length - 1], key = current.engine_case_id + '#' + r.round + '#' + current.replies.length;
   const who = $('officer').value.trim(); if (!who || viewed.has(key)) return;
@@ -409,6 +444,86 @@ function highlighted(text, spans) {  // the borrower's words, with the parts Rur
   q.appendChild(document.createTextNode(text.slice(pos)));
   return q;
 }
+// ---------- guided demo ----------
+// Borrower steps call the same endpoints the Borrower view uses; while they play, opening the Loan
+// file is not logged as an officer view (that is step 5). Any click outside the demo ends the hold.
+let demoHold = false;
+document.addEventListener('click', e => { if (e.isTrusted && !e.target.closest('#demo')) demoHold = false; }, true);
+function goTab(v) { document.querySelector('.tabs button[data-view="' + v + '"]').click(); }
+const demoBase = () => '/v2/engine/cases/' + encodeURIComponent(current.engine_case_id);
+async function demoReply(text) {
+  show(await getJSON(demoBase() + '/replies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }));
+}
+async function demoUpload(caseId, name) {  // a synthetic follow-up image, sent as a Borrower view upload
+  const r = await fetch('/v2/cases/' + encodeURIComponent(caseId) + '/files/' + encodeURIComponent(name));
+  if (!r.ok) throw new Error('could not load sample ' + name);
+  const fd = new FormData(); fd.append('files', await r.blob(), name); fd.append('synthetic_ack', '1');
+  show(await getJSON(demoBase() + '/documents', { method: 'POST', body: fd }));
+}
+function demoPrefill() {  // fills the form; a person still ticks the Higala box and presses the button
+  document.querySelector('input[name=act][value=approved]').checked = true;
+  $('actReason').value = 'Past-due loan LN-10010-02 was restructured after the typhoon; I checked the restructuring agreement and the borrower explained the delay.';
+  actHint(); $('actCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+const DEMO_REPLY = 'Dadalhin ko po bukas ang GCash statement. Kailan po malalaman ang resulta?';
+const lastMessage = () => { const r = current.rounds[current.rounds.length - 1]; return r.message ? r.message.text : null; };
+const DEMO = [
+  { side: 'borrower', box: 'Borrower applies → 1 Plan → 2 Act → 3 Check → 4 Ask', title: 'A farmer applies with 4 of the 6 documents',
+    text: 'Case C10 opens. RuriBot plans (six checklist items to verify), looks up the core-banking record by ID, reads the four documents, runs every policy check, and asks in Tagalog for the two missing items, citing the clause for each.',
+    run: async () => { $('case').value = 'C10'; $('lang').value = 'tl'; current = null; await startCase('C10');
+      if (!current) throw new Error($('v2err').textContent || 'case C10 did not open'); },
+    said: lastMessage },
+  { side: 'borrower', box: 'Chat → 4 Ask', title: 'The borrower replies in chat',
+    text: '"' + DEMO_REPLY + '" RuriBot links the first sentence to the income item and answers from the file, with the clause. The question about the result goes to a loan officer: RuriBot never answers it.',
+    run: () => demoReply(DEMO_REPLY),
+    said: () => { const x = current.replies[current.replies.length - 1]; return x && x.answer ? x.answer.text : null; } },
+  { side: 'borrower', box: '1 Plan → 2 Act (second loop)', title: 'Return visit: the GCash statement',
+    text: 'The plan reuses the four readings it already has and reads only the new file. The income item is resolved; the application form is still missing, so RuriBot asks again for that one item.',
+    run: () => demoUpload('C10', '05_gcash_statement_v2.png'), said: lastMessage },
+  { side: 'borrower', box: '3 Check → Complete → 5 Loan file', title: 'Return visit: the application form',
+    text: "Nothing is left for the borrower, so the file goes to the loan officer. It carries one flag for the officer (an older loan more than 30 days past due) and the borrower's question.",
+    run: () => demoUpload('C10', '06_loan_application_v2.png'), said: lastMessage },
+  { tab: 'officer', box: '5 Loan file', title: 'The loan officer opens the Loan file',
+    text: "The Cases tab shows the cited Loan file, the past-due flag with its manual passage (press § MAN-AGRI-S5.4 under \"Agent loop\"), the borrower's reply, every loop iteration and the case metrics. Opening the file is added to the Case timeline.",
+    run: async () => { $('lf').scrollIntoView({ behavior: 'smooth', block: 'start' }); } },
+  { tab: 'officer', box: 'Higala rules → Officer decides', title: 'The officer decides, not RuriBot',
+    text: 'The form is filled in: Approve, with a reason about the past-due loan. Check the underwriting result in Higala, tick the Higala box, and press Record decision yourself. RuriBot never takes this step.',
+    run: async () => demoPrefill() },
+  { tab: 'audit', box: 'Case engine', title: 'The Case timeline',
+    text: 'Every plan, lookup, policy search, reading, check, message, reply, view and decision, in order and hash-chained. Click a row to see its full record.',
+    run: async () => {} },
+  { tab: 'metrics', box: 'Measure from day 1', title: 'Pilot metrics',
+    text: 'Time to a complete file, borrower items resolved, return visits, complete at first review and documents read versus reused, all replayed from the Case timelines.',
+    run: async () => {} },
+];
+let demoIx = -1;
+async function demoStep() {
+  $('demoErr').textContent = '';
+  demoIx += 1;
+  const s = DEMO[demoIx], body = $('demoBody'); body.replaceChildren();
+  const h = el('div', 'Step ' + (demoIx + 1) + ' of ' + DEMO.length, 'step'); h.appendChild(el('span', s.box, 'stamp'));
+  body.appendChild(h); body.appendChild(el('h3', s.title)); body.appendChild(el('p', s.text, 'note'));
+  $('demoNext').disabled = true; $('demoStart').disabled = true;
+  try {
+    demoHold = s.side === 'borrower';
+    goTab(s.tab || 'officer'); await s.run();
+    if (s.side === 'borrower') {
+      const said = s.said && s.said();
+      body.appendChild(el('div', said ? 'What the Borrower view shows' : 'Nothing new for the borrower to see', 'step'));
+      if (said) body.appendChild(el('pre', said));
+      const a = el('a', 'Open the Borrower view for this case', 'btn alt small'); a.href = '/borrower?case=' + encodeURIComponent(current.engine_case_id);
+      a.target = '_blank'; a.rel = 'noopener'; a.style.marginTop = '10px'; body.appendChild(a);
+      $('demo').scrollIntoView({ block: 'start' });  // the Loan file is not the officer's to open yet
+    } else if (s.tab === 'officer') { await logOfficerView(); renderOfficer(); }
+  }
+  catch (e) { $('demoErr').textContent = 'This step failed: ' + e.message; }
+  finally { $('demoNext').disabled = false; $('demoStart').disabled = false; }
+  $('demoNext').hidden = demoIx >= DEMO.length - 1;
+  $('demoStart').textContent = 'Restart';
+}
+$('demoStart').onclick = () => { demoIx = -1; $('demoNext').hidden = false; demoStep(); };
+$('demoNext').onclick = demoStep;
+
 // ---------- policy search: passage text is shown here, quoted, for the officer to read ----------
 function passageBox(p, extra) {
   const d = el('div', null, 'reply');
@@ -646,7 +761,7 @@ function renderOfficer() {
   const meta = $('lfMeta'); meta.replaceChildren(document.createTextNode('Case status '), pill(lf.status),
     document.createTextNode(' · as of ' + lf.as_of + ' · policy v' + lf.policy_version + ' (' + lf.policy_sha256.slice(0, 12) + ') · reader ' + lf.reader + ' · prepared ' + lf.prepared_at));
   $('lfDecision').textContent = 'Officer decision: ' + j.officer_decision.replace(/_/g, ' ') + (j.open_request ? ' (more information requested)' : '') +
-    '. RuriBot prepares this file; approval or decline is made by the loan officer, not by RuriBot.';
+    ". RuriBot prepares this file and produces no score; the file goes to Higala's underwriting rules as today, and the loan officer decides.";
   renderAction();
   cited(lf.applicant_summary, $('lfSummary'));
   const docs = $('lfDocs'); docs.replaceChildren();
@@ -661,9 +776,12 @@ function renderOfficer() {
   const fl = $('lfFlags'); fl.replaceChildren();
   if (!lf.flags.length) fl.appendChild(el('p', 'No flags raised.', 'note'));
   lf.flags.forEach(f => {
-    const d = el('div', null, 'flag ' + f.kind);
-    const k = el('div', null, 'k note'); k.appendChild(el('span', f.kind.replace(/_/g, ' '), 'pill ' + (f.kind === 'tamper' ? 'missing' : 'problem')));
-    k.appendChild(document.createTextNode(f.clause + ' · needs officer verification')); d.appendChild(k);
+    // the income comparison is cash-flow evidence, not a sign of alteration: drawn and named as such
+    const cash = f.check === 'income_plausibility';
+    const d = el('div', null, 'flag ' + (cash ? 'cashflow' : f.kind));
+    const k = el('div', null, 'k note');
+    k.appendChild(el('span', cash ? 'cash-flow evidence' : f.kind.replace(/_/g, ' '), 'pill' + (cash ? '' : ' ' + (f.kind === 'tamper' ? 'missing' : 'problem'))));
+    k.appendChild(document.createTextNode(' ' + (cash ? 'a prompt, not a score · ' : '') + f.clause + ' · needs officer verification')); d.appendChild(k);
     d.appendChild(el('div', f.rule_label + ' - ' + f.subject, null)).style.fontWeight = '700';
     d.appendChild(el('div', f.detail));
     const ev = el('div', 'Evidence: ', 'note'); ev.appendChild(chips(f.evidence)); d.appendChild(ev);
@@ -698,6 +816,7 @@ function actChoice() { const s = document.querySelector('input[name=act]:checked
 function actHint() {
   const c = actChoice(), last = current.rounds[current.rounds.length - 1];
   $('actItems').hidden = c !== 'more_info_requested';
+  $('actUwBox').hidden = !(c === 'approved' || c === 'declined');
   $('actReasonHint').textContent = c === 'declined' || c === 'more_info_requested' ? '(required; added to the Case timeline)'
     : c === 'approved' && last.status !== 'ready_for_review' ? '(required: this file is ' + last.status.replace(/_/g, ' ') + ')'
     : '(optional; added to the Case timeline)';
@@ -719,7 +838,7 @@ function renderAction() {
   if (actFor !== last.loan_file_sha256) {
     actFor = last.loan_file_sha256;
     document.querySelectorAll('input[name=act]').forEach(r => r.checked = false);
-    $('actReason').value = ''; $('actErr').textContent = '';
+    $('actReason').value = ''; $('actErr').textContent = ''; $('actUw').checked = false;
     const list = $('actItemList'); list.replaceChildren();
     last.loan_file.document_matrix.forEach(d => {
       const lab = el('label'); const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = d.item;
@@ -736,6 +855,8 @@ function renderAction() {
     d.appendChild(el('div', ACT[a.decision], a.decision)).style.fontWeight = '700';
     d.appendChild(el('div', a.officer + ' · visit ' + a.visit + ' · ' + a.at.replace('T', ' ').slice(0, 19) + ' · file was ' + a.status.replace(/_/g, ' '), 'note'));
     if (a.reason) d.appendChild(el('div', 'Reason: ' + a.reason));
+    if (a.decision !== 'more_info_requested') d.appendChild(el('div', a.underwriting_reviewed
+      ? "Officer confirmed reviewing Higala's underwriting result." : 'Recorded before the Higala confirmation existed.', 'note'));
     if (a.items.length) { const it = el('div', 'Requested: ', 'note'); a.items.forEach(i => it.appendChild(el('span', i.replace(/_/g, ' '), 'chip'))); d.appendChild(it); }
     if (a.message) { const det = el('details'); det.appendChild(el('summary', 'Message sent to borrower (' + langName(a.message.language_used) + ')')); det.appendChild(el('pre', a.message.text)); d.appendChild(det); }
     h.appendChild(d);
@@ -752,6 +873,8 @@ $('actSubmit').onclick = async () => {
   const items = choice === 'more_info_requested' ? [...$('actItemList').querySelectorAll('input:checked')].map(c => c.value) : [];
   if (choice === 'more_info_requested' && !items.length) { $('actErr').textContent = 'Tick at least one item to request.'; return; }
   if (!reason && (choice !== 'approved' || last.status !== 'ready_for_review')) { $('actErr').textContent = 'Give a reason.'; return; }
+  const uw = $('actUw').checked;
+  if (choice !== 'more_info_requested' && !uw) { $('actErr').textContent = "Confirm you reviewed this Loan file's result in Higala's underwriting rules."; return; }
   if (choice !== 'more_info_requested' &&
       !confirm(ACT[choice] + ': ' + current.case.applicant + ' (' + current.engine_case_id + ').\n\nThis closes the case and is written to the Case timeline permanently.')) return;
   const base = '/v2/engine/cases/' + encodeURIComponent(current.engine_case_id);
@@ -761,7 +884,8 @@ $('actSubmit').onclick = async () => {
     // a decision must follow this officer opening this exact file version
     if (!current.officer_views.some(v => v.officer === who && v.loan_file_sha256 === last.loan_file_sha256))
       current = await post('/officer-view', { officer: who });
-    show(await post('/officer-decision', { officer: who, decision: choice, loan_file_sha256: last.loan_file_sha256, reason, items }));
+    show(await post('/officer-decision', { officer: who, decision: choice, loan_file_sha256: last.loan_file_sha256, reason, items,
+      underwriting_reviewed: choice !== 'more_info_requested' && uw }));
     loadSessions();
   } catch (e) { $('actErr').textContent = e.message; }
   finally { $('actSubmit').disabled = false; }

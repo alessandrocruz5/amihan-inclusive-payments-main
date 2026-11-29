@@ -257,25 +257,25 @@ def refused(name, fn, exc=ValueError):
 
 c19, c14, c12 = opened["C19"], opened["C14"], opened["C12"]
 sha19 = eng.get(c19).visits[-1].loan_file_sha256
-refused("decide without opening the file", lambda c=c19: eng.record_officer_decision(c, "other-officer", "approved", sha19))
-refused("decide on a stale loan file", lambda c=c19: eng.record_officer_decision(c, "demo-officer", "approved", "0" * 64),
+refused("decide without opening the file", lambda c=c19: eng.record_officer_decision(c, "other-officer", "approved", sha19, underwriting_reviewed=True))
+refused("decide on a stale loan file", lambda c=c19: eng.record_officer_decision(c, "demo-officer", "approved", "0" * 64, underwriting_reviewed=True),
         case_engine.CaseConflictError)
 refused("unknown decision", lambda c=c19: eng.record_officer_decision(c, "demo-officer", "maybe", sha19))
-refused("decline without a reason", lambda c=c19: eng.record_officer_decision(c, "demo-officer", "declined", sha19))
-refused("items on an approval", lambda c=c19: eng.record_officer_decision(c, "demo-officer", "approved", sha19, "ok", ["identity"]))
+refused("decline without a reason", lambda c=c19: eng.record_officer_decision(c, "demo-officer", "declined", sha19, underwriting_reviewed=True))
+refused("items on an approval", lambda c=c19: eng.record_officer_decision(c, "demo-officer", "approved", sha19, "ok", ["identity"], underwriting_reviewed=True))
 
 # a flagged file: approving it needs the officer's reason
 eng.record_officer_view(c14, "demo-officer")
 sha14 = eng.get(c14).visits[-1].loan_file_sha256
-refused("approve a flagged file without a reason", lambda c=c14: eng.record_officer_decision(c, "demo-officer", "approved", sha14))
-st = eng.record_officer_decision(c14, "demo-officer", "approved", sha14, "Amount difference explained by the borrower in person.")
+refused("approve a flagged file without a reason", lambda c=c14: eng.record_officer_decision(c, "demo-officer", "approved", sha14, underwriting_reviewed=True))
+st = eng.record_officer_decision(c14, "demo-officer", "approved", sha14, "Amount difference explained by the borrower in person.", underwriting_reviewed=True)
 ev = eng.events(c14)[-1]
 dec["approval recorded"] = (st.officer_decision == "approved" and st.status == "flagged"  # agent status untouched
                             and ev.kind == "officer_decision" and ev.actor == "officer" and ev.source == "officer:demo-officer"
                             and ev.payload["loan_file_sha256"] == sha14 and st.visits[-1].loan_file["officer_decision"] == "pending")
 if not dec["approval recorded"]:
     fail("decision", f"approval event wrong: {ev}")
-refused("decide on a closed case", lambda c=c14: eng.record_officer_decision(c, "demo-officer", "declined", sha14, "x"),
+refused("decide on a closed case", lambda c=c14: eng.record_officer_decision(c, "demo-officer", "declined", sha14, "x", underwriting_reviewed=True),
         case_engine.CaseConflictError)
 refused("return visit on a closed case", lambda c=c14: eng.submit_documents(c, [str(S / "followups/C14/06_loan_application_v2.png")]),
         case_engine.CaseConflictError)
@@ -304,12 +304,13 @@ st = eng.submit_documents(c12, [str(S / "followups/C12/04_barangay_clearance_v2.
 dec["borrower return clears the request"] = st.open_request is None and len(st.visits) == 2 and st.status == "ready_for_review"
 if not dec["borrower return clears the request"]:
     fail("decision", f"after return visit: open_request {st.open_request}, {st.status}")
-refused("decide on the pre-visit file", lambda c=c12: eng.record_officer_decision(c, "demo-officer", "approved", sha12),
+refused("decide on the pre-visit file", lambda c=c12: eng.record_officer_decision(c, "demo-officer", "approved", sha12, underwriting_reviewed=True),
         case_engine.CaseConflictError)
 sha12b = st.visits[-1].loan_file_sha256
-refused("decide before opening the new file", lambda c=c12: eng.record_officer_decision(c, "demo-officer", "approved", sha12b))
+refused("decide before opening the new file", lambda c=c12: eng.record_officer_decision(c, "demo-officer", "approved", sha12b, underwriting_reviewed=True))
 eng.record_officer_view(c12, "demo-officer")
-st = eng.record_officer_decision(c12, "demo-officer", "approved", sha12b)  # ready_for_review: reason optional
+refused("approve without confirming Higala's underwriting review", lambda c=c12: eng.record_officer_decision(c, "demo-officer", "approved", sha12b))
+st = eng.record_officer_decision(c12, "demo-officer", "approved", sha12b, underwriting_reviewed=True)  # ready_for_review: reason optional
 dec["loop closes with a decision"] = (st.officer_decision == "approved" and
                                       [a["decision"] for a in st.officer_actions] == ["more_info_requested", "approved"])
 if not dec["loop closes with a decision"]:
@@ -398,11 +399,14 @@ attempts = {
     "non-pending loan file": lambda: eng._append(cid, 1, "solution", "loan_file_assembled", "test", ["POL-AGRI-1.1"], {"loan_file": {"officer_decision": "signed off"}, "loan_file_sha256": "x", "status": "flagged"}),
     "credit score in a payload": lambda: eng._append(cid, 1, "process", "check", "test", ["POL-AGRI-3.3"], {"note": "credit score 720"}),
     "agent writes an officer decision": lambda: eng._append(cid, 1, "solution", "officer_decision", "test", [], {
-        "officer": "x", "decision": "approved", "reason": "", "items": [], "loan_file_sha256": "y", "status": "flagged"}),
+        "officer": "x", "decision": "approved", "reason": "", "items": [], "loan_file_sha256": "y", "status": "flagged",
+        "underwriting_reviewed": False}),
     "officer decision with extra fields": lambda: eng._append(cid, 1, "officer", "officer_decision", "officer:x", [], {
-        "officer": "x", "decision": "approved", "reason": "", "items": [], "loan_file_sha256": "y", "status": "flagged", "score": 1}),
+        "officer": "x", "decision": "approved", "reason": "", "items": [], "loan_file_sha256": "y", "status": "flagged",
+        "underwriting_reviewed": True, "score": 1}),
     "officer decision outside the set": lambda: eng._append(cid, 1, "officer", "officer_decision", "officer:x", [], {
-        "officer": "x", "decision": "conditionally ok", "reason": "", "items": [], "loan_file_sha256": "y", "status": "flagged"}),
+        "officer": "x", "decision": "conditionally ok", "reason": "", "items": [], "loan_file_sha256": "y", "status": "flagged",
+        "underwriting_reviewed": False}),
     "officer writes an agent event": lambda: eng._append(cid, 1, "officer", "flag", "officer:x", ["POL-AGRI-1.1"], {"note": "x"}),
 }
 for name, fn in attempts.items():
@@ -523,19 +527,22 @@ try:
     sha = j["rounds"][-1]["loan_file_sha256"]
     api.append(("decision: unopened by this officer 400", call("POST", f"/v2/engine/cases/{eid}/officer-decision", {
         "officer": "someone-else", "decision": "approved", "loan_file_sha256": sha})[0] == 400))
+    api.append(("decision: approve without Higala confirmation 400", call("POST", f"/v2/engine/cases/{eid}/officer-decision", {
+        "officer": "demo-officer", "decision": "approved", "loan_file_sha256": sha})[0] == 400))
     api.append(("decision: stale file 409", call("POST", f"/v2/engine/cases/{eid}/officer-decision", {
         "officer": "demo-officer", "decision": "approved", "loan_file_sha256": "0" * 64})[0] == 409))
     api.append(("decision: unknown value 422", call("POST", f"/v2/engine/cases/{eid}/officer-decision", {
         "officer": "demo-officer", "decision": "auto", "loan_file_sha256": sha})[0] == 422))
     code, j, raw = call("POST", f"/v2/engine/cases/{eid}/officer-decision", {
-        "officer": "demo-officer", "decision": "approved", "loan_file_sha256": sha})
+        "officer": "demo-officer", "decision": "approved", "loan_file_sha256": sha, "underwriting_reviewed": True})
     api.append(("decision: approve recorded", code == 200 and j["officer_decision"] == "approved"
                 and j["officer_actions"][-1]["officer"] == "demo-officer" and j["status"] == "ready_for_review"
                 and all(r["loan_file"]["officer_decision"] == "pending" for r in j["rounds"]) and j["audit"]["verified"]))
     api.append(("decision: closed case refuses visits 409",
                 call("POST", f"/v2/engine/cases/{eid}/documents", form={"use_samples": "1"})[0] == 409))
     api.append(("decision: closed case refuses decisions 409", call("POST", f"/v2/engine/cases/{eid}/officer-decision", {
-        "officer": "demo-officer", "decision": "declined", "loan_file_sha256": sha, "reason": "x"})[0] == 409))
+        "officer": "demo-officer", "decision": "declined", "loan_file_sha256": sha, "reason": "x",
+        "underwriting_reviewed": True})[0] == 409))
     code, j, raw = call("POST", "/v2/engine/cases", {"sample_case": "C17", "language": "taglish"})
     e17b = j["engine_case_id"]
     j = call("POST", f"/v2/engine/cases/{e17b}/officer-view", {"officer": "demo-officer"})[1]

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Borrower view (simulated) · RuriBot</title>
+<link rel="stylesheet" href="/static/ruri.css">
+<style>
+  .sim { color:var(--paper); }
+  .simnote { border:1.5px solid var(--ink); background:var(--paper-2); padding:12px 16px; font-size:14px; color:var(--ink); margin:0 0 20px; }
+  .chat { display:flex; flex-direction:column; gap:12px; }
+  .bubble { max-width:92%; padding:12px 16px; border:1px solid var(--hair); background:var(--paper); }
+  .bubble.bank { align-self:flex-start; background:var(--paper-2); }
+  .bubble.borrower { align-self:flex-end; border:1.5px solid var(--ink); }
+  .bubble .who { font-size:12.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); margin-bottom:4px; }
+  .bubble pre { background:transparent; border:0; padding:0; }
+  .samples { display:flex; flex-wrap:wrap; gap:6px; }
+  #fuLinks a { margin-right:8px; font-family:var(--mono); font-size:13px; overflow-wrap:anywhere; }
+</style>
+<script>
+// Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.assign('/login'); return r; };
+</script>
+<script src="/static/ruri.js"></script>
+</head>
+<body>
+<header class="band ink">
+  <div class="in">
+    <a class="mark" href="/" title="RuriBot officer screen">RuriBot</a>
+    <span class="stamp sim">Borrower view (simulated)</span>
+    <div class="end"><a class="btn" id="back" href="/">Back to officer screen</a></div>
+  </div>
+</header>
+<main class="narrow">
+  <p class="simnote"><b>Simulated.</b> A presenter plays the borrower here to show what the borrower would see. No real borrower uses this screen, and it takes synthetic documents only.</p>
+  <div id="banner" hidden></div>
+
+  <section id="view-borrower">
+    <div id="empty" hidden>
+      <h1>No Case open</h1>
+      <p class="lede">Open a Case on the <a href="/">officer screen</a>, then choose <b>Borrower view (simulated)</b> on its Loan file.</p>
+    </div>
+    <div id="caseBox" hidden>
+      <h1 id="who"></h1>
+      <p class="note" id="caseMeta"></p>
+
+      <section class="sheet" aria-labelledby="hChat">
+        <h2 id="hChat">Messages</h2>
+        <div class="chat" id="chat"></div>
+      </section>
+
+      <section class="sheet" id="needBox" aria-labelledby="hNeed">
+        <h2 id="hNeed">What the bank needs</h2>
+        <div class="tablewrap"><table><thead><tr><th>Document</th><th>Status</th></tr></thead><tbody id="checklist"></tbody></table></div>
+      </section>
+
+      <section class="sheet" id="visit" aria-labelledby="hVisit" hidden>
+        <h2 id="hVisit">Bring or send documents</h2>
+        <div class="row top">
+          <button id="simulate" class="alt" type="button">Simulate return visit (sample documents)</button>
+        </div>
+        <div class="row">
+          <div class="grow"><label for="visitFiles">Upload documents</label><input id="visitFiles" type="file" multiple accept="image/*,application/pdf"></div>
+          <button id="sendVisit" type="button">Send documents</button>
+        </div>
+        <p class="note">Offline, only synthetic sample images can be read: uploaded copies of them work, other files come back unreadable. Sample follow-up images: <span id="fuLinks"></span></p>
+      </section>
+
+      <section class="sheet" id="replyBox" aria-labelledby="hReply">
+        <h2 id="hReply">Reply to the bank</h2>
+        <div class="samples" id="replySamples"></div>
+        <label for="replyText" style="margin-top:12px">Your message</label>
+        <textarea id="replyText" rows="2" maxlength="1000" placeholder="e.g. Dadalhin ko po bukas ang clearance."></textarea>
+        <div class="row" style="margin-top:8px"><button id="sendReply" type="button">Send reply</button></div>
+        <p class="note">RuriBot answers questions about what to bring, citing the bank's checklist. Anything it cannot answer goes to a loan officer. A reply never changes the file: documents do.</p>
+      </section>
+    </div>
+    <div id="err" class="err" role="alert"></div>
+  </section>
+</main>
+<script>
+// Borrower view: only what the borrower would see. Officer-only content (findings for the officer,
+// officer notes, decision controls) is never rendered here.
+let current = null;
+const caseId = new URLSearchParams(location.search).get('case');
+
+function busy(on) { ['simulate', 'sendVisit', 'sendReply'].forEach(id => $(id).disabled = on); }
+function bubble(who, cls) { const b = el('div', null, 'bubble ' + cls); b.appendChild(el('div', who, 'who')); return b; }
+function reviewNote(m) {
+  return m.needs_translation_review ? el('p', 'Sent in ' + langName(m.language_used) + ': no ' + langName(m.language_requested) + ' template. Needs translation review.', 'note') : null;
+}
+function thumbs(sampleId, names) {
+  const d = el('div', null, 'thumbs');
+  names.forEach(n => {
+    const f = el('figure');
+    if (!/^visit\d+_/.test(n)) { const img = document.createElement('img'); img.loading = 'lazy'; img.alt = n;
+      img.src = '/v2/cases/' + encodeURIComponent(sampleId) + '/files/' + encodeURIComponent(n); f.appendChild(img); }
+    f.appendChild(el('figcaption', n)); d.appendChild(f);
+  });
+  return d;
+}
+const NEED = { present: 'received', missing: 'please bring', problem: 'please replace' };
+
+function show(j) {
+  current = j;
+  $('empty').hidden = true; $('caseBox').hidden = false;
+  $('back').href = '/?open=' + encodeURIComponent(j.engine_case_id);
+  $('who').textContent = j.case.applicant;
+  $('caseMeta').textContent = 'Case ' + j.engine_case_id + ' · synthetic borrower';
+  const chat = $('chat'); chat.replaceChildren();
+  const sid = j.case.case_id;
+  j.rounds.forEach(r => {
+    const up = bubble(r.round === 1 ? 'You · first visit' : 'You · visit ' + r.round, 'borrower');
+    const names = r.round === 1 ? r.files : r.new_files;
+    up.appendChild(el('div', names.length + ' document(s) sent' + (r.superseded.length ? ' (replacing ' + r.superseded.join(', ') + ')' : '')));
+    up.appendChild(thumbs(sid, names)); chat.appendChild(up);
+    const b = bubble('Bank' + (r.message ? ' · ' + langName(r.message.language_used) : ''), 'bank');
+    if (r.message) { b.appendChild(el('pre', r.message.text)); const n = reviewNote(r.message); if (n) b.appendChild(n); }
+    else b.appendChild(el('div', 'Nothing more needed from you. Your complete file goes to a loan officer for review.'));
+    chat.appendChild(b);
+    j.officer_actions.filter(a => a.visit === r.round).map(a => ({ seq: a.seq, a }))
+      .concat(j.replies.filter(x => x.visit === r.round).map(x => ({ seq: x.seq, x })))
+      .sort((p, q) => p.seq - q.seq)
+      .forEach(({ a, x }) => {
+        if (x) {
+          const me = bubble('You · reply' + (x.channel === 'sms' ? ' (SMS)' : ''), 'borrower');
+          me.appendChild(el('div', x.text)); chat.appendChild(me);
+          if (x.answer) {
+            const ans = bubble('Bank · ' + langName(x.answer.language_used) + (x.reading && x.reading.needs_officer ? ' · passed to a loan officer' : ''), 'bank');
+            ans.appendChild(el('pre', x.answer.text)); const n = reviewNote(x.answer); if (n) ans.appendChild(n);
+            chat.appendChild(ans);
+          }
+          return;
+        }
+        if (a.message) {  // a loan officer's request reaches the borrower as one cited message
+          const m = bubble('Bank · request from a loan officer · ' + langName(a.message.language_used), 'bank');
+          m.appendChild(el('pre', a.message.text)); const n = reviewNote(a.message); if (n) m.appendChild(n);
+          chat.appendChild(m);
+        } else if (a.decision !== 'more_info_requested') {
+          const m = bubble('Bank', 'bank');
+          m.appendChild(el('div', 'A loan officer has reviewed your complete file. The bank will contact you about the result.'));
+          chat.appendChild(m);
+        }
+      });
+  });
+  const last = j.rounds[j.rounds.length - 1];
+  const tb = $('checklist'); tb.replaceChildren();
+  last.loan_file.document_matrix.forEach(row => {
+    const tr = el('tr'); cell(tr, row.label);
+    const td = el('td'); td.appendChild(el('span', NEED[row.status] || row.status.replace(/_/g, ' '), 'pill ' + row.status)); tr.appendChild(td);
+    tb.appendChild(tr);
+  });
+  // another visit is possible while anything is outstanding, until the case is closed
+  const closed = j.officer_decision !== 'pending';
+  $('visit').hidden = !(last.message || j.open_request) || closed;
+  $('simulate').hidden = !(j.case.followup_available && j.rounds.length === 1);
+  const fu = $('fuLinks'); fu.replaceChildren();
+  if (j.case.followup_available) getJSON('/v2/cases/' + encodeURIComponent(sid)).then(c => c.followup_files.forEach(n => {
+    const a = el('a', n); a.href = '/v2/cases/' + encodeURIComponent(sid) + '/files/' + encodeURIComponent(n); a.download = n; fu.appendChild(a);
+  })).catch(() => {});
+  else fu.textContent = 'none for this case.';
+}
+
+async function load() {
+  if (!caseId) { $('empty').hidden = false; return; }
+  try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(caseId))); }
+  catch (e) { $('empty').hidden = false; $('err').textContent = 'Could not open case ' + caseId + ': ' + e.message; }
+}
+
+async function sendVisit(useSamples) {
+  if (!current) return;
+  $('err').textContent = '';
+  const fd = new FormData();
+  if (useSamples) fd.append('use_samples', '1');
+  else {
+    const fl = $('visitFiles').files;
+    if (!fl.length) { $('err').textContent = 'Choose at least one document to send.'; return; }
+    [...fl].forEach(f => fd.append('files', f));
+  }
+  busy(true);
+  try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/documents', { method: 'POST', body: fd })); }
+  catch (e) { $('err').textContent = e.message; }
+  finally { busy(false); $('visitFiles').value = ''; }
+}
+$('simulate').onclick = () => sendVisit(true);
+$('sendVisit').onclick = () => sendVisit(false);
+
+['Dadalhin ko po bukas lahat.', 'Wala po akong GCash, pero dadalhin ko ang resibo ng buyer.', 'I already sent the clearance last week.',
+ 'Wala koy RSBSA. Unsa akong buhaton?', 'Kailan po malalaman ang resulta?'].forEach(s => {
+  const b = el('button', s, 'alt small'); b.type = 'button'; b.onclick = () => { $('replyText').value = s; $('replyText').focus(); };
+  $('replySamples').appendChild(b);
+});
+$('sendReply').onclick = async () => {
+  if (!current) return;
+  const text = $('replyText').value.trim();
+  $('err').textContent = '';
+  if (!text) { $('err').textContent = 'Type a reply first.'; return; }
+  busy(true);
+  try {
+    show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }));
+    $('replyText').value = '';
+  } catch (e) { $('err').textContent = e.message; }
+  finally { busy(false); }
+};
+$('replyText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('sendReply').click(); } };
+
+statusBanner();
+load();
+</script>
+</body>
+</html>

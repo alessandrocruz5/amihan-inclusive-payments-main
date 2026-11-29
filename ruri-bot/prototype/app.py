@@ -70,7 +70,7 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
-    # 'unsafe-inline': static/index.html carries inline <script> and <style>.
+    # 'unsafe-inline': static/officer.html and borrower.html carry inline <script> and <style>.
     "Content-Security-Policy": ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
                                 "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                                 "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
@@ -306,8 +306,15 @@ def gap_text(applicant: str, items, unrecognised):
 # ---------- HTTP ----------
 
 @app.get("/")
-def index():
-    return FileResponse(BASE / "static" / "index.html")
+def officer_screen():
+    """The Loan officer's screen: Case queue, Case review, Case timeline, Loan file, decisions, metrics."""
+    return FileResponse(BASE / "static" / "officer.html")
+
+
+@app.get("/borrower")
+def borrower_view():
+    """The simulated Borrower view for one Case (?case=<engine case id>), operated by a presenter."""
+    return FileResponse(BASE / "static" / "borrower.html")
 
 
 @app.get("/status")

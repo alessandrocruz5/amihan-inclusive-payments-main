@@ -572,7 +572,8 @@ try:
     code, j, raw = call("GET", f"/v2/engine/cases/{e17b}/events?kind=borrower_reply")
     api.append(("reply: in the audit log", code == 200 and j["verified"] and len(j["events"]) == 2
                 and all(e["actor"] == "borrower" for e in j["events"])))
-    api.append(("UI has the reply box", 'id="replyBox"' in page and "/replies" in page))
+    borrower_page = urllib.request.urlopen(URL + "/borrower").read().decode()
+    api.append(("UI has the reply box", 'id="replyBox"' in borrower_page and "/replies" in borrower_page))
     code, j, raw = call("GET", f"/v2/engine/cases/{eid}")
     api.append(("plan: every iteration planned and followed", code == 200 and len(j["plans"]) == 2
                 and [p["plan"]["trigger"] for p in j["plans"]] == ["case_opened", "documents_submitted"]

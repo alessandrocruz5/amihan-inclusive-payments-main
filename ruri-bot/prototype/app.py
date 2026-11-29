@@ -23,6 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
+import gate
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -78,6 +79,11 @@ SECURITY_HEADERS = {
 
 app = FastAPI(title="RuriBot: agri loan gap list (prototype)",
               docs_url=None, redoc_url=None, openapi_url=None)
+
+
+# Registered before security_headers so that middleware wraps the gate's responses too.
+app.middleware("http")(gate.middleware)
+app.include_router(gate.router)
 
 
 @app.middleware("http")

@@ -85,7 +85,7 @@ BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
 REPLY_ANSWER_SOURCE = "replies.answer"
 OFFICER_DECISIONS = ("approved", "declined", "more_info_requested")
 FINAL_DECISIONS = ("approved", "declined")
-OFFICER_DECISION_KEYS = {"officer", "decision", "reason", "items", "loan_file_sha256", "status"}
+OFFICER_DECISION_KEYS = {"officer", "decision", "reason", "items", "loan_file_sha256", "status", "underwriting_reviewed"}
 OFFICER_REQUEST_SOURCE = "solution.compose_officer_request"
 Actor = Literal["system", "borrower", "officer", "lookup", "process", "solution", "planner"]
 
@@ -577,12 +577,16 @@ class CaseEngine:
         return self.get(case_id)
 
     def record_officer_decision(self, case_id: str, officer: str, decision: str, loan_file_sha256: str,
-                                reason: str = "", items: Optional[list[str]] = None) -> CaseState:
+                                reason: str = "", items: Optional[list[str]] = None,
+                                underwriting_reviewed: bool = False) -> CaseState:
         """Records a loan officer's own decision on the latest loan file. RuriBot never calls this:
         it is the officer's action, made in the UI, and it is logged like everything else.
 
         approved / declined   closes the case. A reason is required to decline, and to approve a
-                              file the agent left incomplete or flagged.
+                              file the agent left incomplete or flagged. The officer must confirm
+                              they reviewed Higala's underwriting result for this file: the loan
+                              file goes to Higala's rules engine as today, and RuriBot produces no
+                              score of its own (underwriting_reviewed is that confirmation).
         more_info_requested   needs a reason and at least one checklist item; the borrower gets a
                               cited message for those items and can return with documents."""
         officer = (officer or "").strip()
@@ -610,6 +614,9 @@ class CaseEngine:
             if decision == "approved" and last.status != "ready_for_review" and not reason:
                 raise ValueError(f"this loan file is {last.status.replace('_', ' ')}: give a reason to approve it "
                                  "with open gaps or flags")
+            if decision in FINAL_DECISIONS and underwriting_reviewed is not True:
+                raise ValueError("confirm you reviewed Higala's underwriting result for this loan file before "
+                                 f"recording '{decision}' (RuriBot produces no score of its own)")
             message = None
             if decision == "more_info_requested":
                 if st.open_request:
@@ -625,7 +632,8 @@ class CaseEngine:
             self._append(case_id, last.visit, "officer", "officer_decision", f"officer:{officer}",
                          [last.loan_file["case_id"], *clauses],
                          {"officer": officer, "decision": decision, "reason": reason, "items": items,
-                          "loan_file_sha256": last.loan_file_sha256, "status": last.status})
+                          "loan_file_sha256": last.loan_file_sha256, "status": last.status,
+                          "underwriting_reviewed": bool(underwriting_reviewed) and decision in FINAL_DECISIONS})
             if message:
                 self._append(case_id, last.visit, "solution", "borrower_message",
                              f"{OFFICER_REQUEST_SOURCE}[{message.generator}]", message.citations,

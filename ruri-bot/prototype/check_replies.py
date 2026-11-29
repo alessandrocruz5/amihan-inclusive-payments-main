@@ -141,7 +141,7 @@ eng_checks["officer-requested item is outstanding"] = links == {("farmer_registr
 # a closed case: every reply goes to an officer, nothing else is claimed
 c03 = eng.open_case("C03")
 eng.record_officer_view(c03.case_id, "demo-officer")
-eng.record_officer_decision(c03.case_id, "demo-officer", "approved", eng.get(c03.case_id).visits[-1].loan_file_sha256)
+eng.record_officer_decision(c03.case_id, "demo-officer", "approved", eng.get(c03.case_id).visits[-1].loan_file_sha256, underwriting_reviewed=True)
 st = eng.record_borrower_reply(c03.case_id, "Dadalhin ko po bukas ang clearance.")
 r3 = st.replies[-1]
 eng_checks["closed case: officer only"] = (r3["reading"]["needs_officer"] and r3["answer"]["citations"] == ["R1"]

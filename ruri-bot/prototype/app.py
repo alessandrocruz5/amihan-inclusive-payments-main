@@ -559,6 +559,7 @@ class OfficerDecisionRequest(BaseModel):
     loan_file_sha256: str      # the version the officer reviewed; a newer file returns 409
     reason: str = ""
     items: list[str] = []      # checklist item ids, for more_info_requested only
+    underwriting_reviewed: bool = False  # the officer reviewed Higala's underwriting result (required to approve or decline)
 
 
 @app.post("/v2/engine/cases", status_code=201)
@@ -632,7 +633,8 @@ def engine_officer_decision(case_id: str, body: OfficerDecisionRequest):
     call this and nothing in the agent pipeline produces its input."""
     eng, _ = _engine()
     return _engine_view(_engine_call(eng.record_officer_decision, case_id, body.officer, body.decision,
-                                     body.loan_file_sha256, reason=body.reason, items=body.items))
+                                     body.loan_file_sha256, reason=body.reason, items=body.items,
+                                     underwriting_reviewed=body.underwriting_reviewed))
 
 
 @app.get("/v2/engine/cases/{case_id}/metrics")

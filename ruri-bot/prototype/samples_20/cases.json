@@ -1,0 +1,319 @@
+{
+  "as_of": "2026-11-28",
+  "cases": [
+    {
+      "case_id": "C01",
+      "applicant": "Ana L. Santos",
+      "borrower_id": "CIF-10001",
+      "preferred_language": "tl",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0001",
+      "files": [
+        "C01/01_national_id.png",
+        "C01/02_tax_declaration.png",
+        "C01/03_rsbsa_certificate.png",
+        "C01/04_barangay_clearance.png",
+        "C01/05_gcash_statement.png",
+        "C01/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C02",
+      "applicant": "Ramon D. Aquino",
+      "borrower_id": "CIF-10002",
+      "preferred_language": "ceb",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0002",
+      "files": [
+        "C02/01_national_id.png",
+        "C02/02_land_title.png",
+        "C02/03_rsbsa_certificate.png",
+        "C02/04_barangay_clearance.png",
+        "C02/05_buyer_receipts.png",
+        "C02/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C03",
+      "applicant": "Liza M. Ocampo",
+      "borrower_id": "CIF-10003",
+      "preferred_language": "taglish",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0003",
+      "files": [
+        "C03/01_national_id.png",
+        "C03/02_lease_agreement.png",
+        "C03/03_rsbsa_certificate.png",
+        "C03/04_barangay_clearance.png",
+        "C03/05_gcash_statement.png",
+        "C03/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C04",
+      "applicant": "Pedro B. Galang",
+      "borrower_id": "CIF-10004",
+      "preferred_language": "ilo",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0004",
+      "files": [
+        "C04/01_drivers_license.png",
+        "C04/02_barangay_farmer_cert.png",
+        "C04/03_rsbsa_certificate.png",
+        "C04/04_barangay_clearance.png",
+        "C04/05_buyer_receipts.png",
+        "C04/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C05",
+      "applicant": "Josefina A. Ramos",
+      "borrower_id": "CIF-10005",
+      "preferred_language": "hil",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0005",
+      "files": [
+        "C05/01_national_id.png",
+        "C05/02_tax_declaration.png",
+        "C05/03_rsbsa_certificate.png",
+        "C05/04_barangay_clearance.png",
+        "C05/05_gcash_statement.png",
+        "C05/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C06",
+      "applicant": "Carlos M. Reyes",
+      "borrower_id": "CIF-10006",
+      "preferred_language": "en",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0006",
+      "files": [
+        "C06/01_national_id.png",
+        "C06/02_land_title.png",
+        "C06/03_rsbsa_certificate.png",
+        "C06/04_barangay_clearance.png",
+        "C06/05_gcash_statement.png",
+        "C06/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C07",
+      "applicant": "Teresita C. Navarro",
+      "borrower_id": "CIF-10007",
+      "preferred_language": "tl",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0007",
+      "files": [
+        "C07/01_national_id.png",
+        "C07/02_tax_declaration.png",
+        "C07/03_rsbsa_certificate.png",
+        "C07/04_barangay_clearance.png",
+        "C07/05_gcash_statement.png"
+      ]
+    },
+    {
+      "case_id": "C08",
+      "applicant": "Ernesto V. Pascual",
+      "borrower_id": "CIF-10008",
+      "preferred_language": "taglish",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0008",
+      "files": [
+        "C08/01_national_id.png",
+        "C08/02_land_title.png",
+        "C08/03_rsbsa_certificate.png",
+        "C08/05_buyer_receipts.png",
+        "C08/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C09",
+      "applicant": "Gloria S. Manalo",
+      "borrower_id": "CIF-10009",
+      "preferred_language": "tl",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0009",
+      "files": [
+        "C09/01_national_id.png",
+        "C09/03_rsbsa_certificate.png",
+        "C09/04_barangay_clearance.png",
+        "C09/05_gcash_statement.png",
+        "C09/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C10",
+      "applicant": "Danilo F. Castillo",
+      "borrower_id": "CIF-10010",
+      "preferred_language": "ilo",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0010",
+      "files": [
+        "C10/01_national_id.png",
+        "C10/02_tax_declaration.png",
+        "C10/03_rsbsa_certificate.png",
+        "C10/04_barangay_clearance.png"
+      ]
+    },
+    {
+      "case_id": "C11",
+      "applicant": "Rowena T. Aguilar",
+      "borrower_id": null,
+      "preferred_language": "hil",
+      "product": "agri_production_loan",
+      "application_id": null,
+      "files": [
+        "C11/01_national_id.png",
+        "C11/02_tax_declaration.png",
+        "C11/04_barangay_clearance.png",
+        "C11/05_gcash_statement.png",
+        "C11/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C12",
+      "applicant": "Rodrigo P. Villanueva",
+      "borrower_id": "CIF-10012",
+      "preferred_language": "ilo",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0012",
+      "files": [
+        "C12/01_national_id.png",
+        "C12/02_tax_declaration.png",
+        "C12/03_rsbsa_certificate.png",
+        "C12/04_barangay_clearance.png",
+        "C12/05_gcash_statement.png",
+        "C12/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C13",
+      "applicant": "Marites G. Salazar",
+      "borrower_id": "CIF-10013",
+      "preferred_language": "tl",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0013",
+      "files": [
+        "C13/01_national_id.png",
+        "C13/02_tax_declaration.png",
+        "C13/03_rsbsa_certificate.png",
+        "C13/04_barangay_clearance.png",
+        "C13/05_gcash_statement.png",
+        "C13/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C14",
+      "applicant": "Benjamin O. Lopez",
+      "borrower_id": "CIF-10014",
+      "preferred_language": "taglish",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0014",
+      "files": [
+        "C14/01_national_id.png",
+        "C14/02_tax_declaration.png",
+        "C14/03_rsbsa_certificate.png",
+        "C14/04_barangay_clearance.png",
+        "C14/05_gcash_statement.png",
+        "C14/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C15",
+      "applicant": "Elena R. Santos",
+      "borrower_id": "CIF-10015",
+      "preferred_language": "ceb",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0015",
+      "files": [
+        "C15/01_national_id.png",
+        "C15/02_tax_declaration.png",
+        "C15/03_rsbsa_certificate.png",
+        "C15/04_barangay_clearance.png",
+        "C15/05_gcash_statement.png",
+        "C15/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C16",
+      "applicant": "Arnel C. Domingo",
+      "borrower_id": "CIF-10016",
+      "preferred_language": "ilo",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0016",
+      "files": [
+        "C16/01_drivers_license.png",
+        "C16/02_tax_declaration.png",
+        "C16/03_rsbsa_certificate.png",
+        "C16/04_barangay_clearance.png",
+        "C16/05_gcash_statement.png",
+        "C16/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C17",
+      "applicant": "Imelda R. Fernandez",
+      "borrower_id": "CIF-10017",
+      "preferred_language": "ceb",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0017",
+      "files": [
+        "C17/01_national_id.png",
+        "C17/02_tax_declaration.png",
+        "C17/03_rsbsa_certificate.png",
+        "C17/04_barangay_clearance.png",
+        "C17/05_gcash_statement.png",
+        "C17/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C18",
+      "applicant": "Nestor A. Garcia",
+      "borrower_id": "CIF-10018",
+      "preferred_language": "tl",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0018",
+      "files": [
+        "C18/01_national_id.png",
+        "C18/02_tax_declaration.png",
+        "C18/03_rsbsa_certificate.png",
+        "C18/04_barangay_clearance.png",
+        "C18/05_unrelated_photo.png",
+        "C18/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C19",
+      "applicant": "Corazon D. Mercado",
+      "borrower_id": "CIF-10019",
+      "preferred_language": "tl",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0019",
+      "files": [
+        "C19/01_national_id.png",
+        "C19/02_tax_declaration.png",
+        "C19/03_rsbsa_certificate.png",
+        "C19/04_barangay_clearance.png",
+        "C19/05_gcash_statement.png",
+        "C19/06_loan_application.png"
+      ]
+    },
+    {
+      "case_id": "C20",
+      "applicant": "Victor S. Tolentino",
+      "borrower_id": "CIF-10020",
+      "preferred_language": "ceb",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0020",
+      "files": [
+        "C20/01_national_id.png",
+        "C20/02_tax_declaration.png",
+        "C20/03_rsbsa_certificate.png",
+        "C20/04_barangay_clearance.png",
+        "C20/05_gcash_statement.png",
+        "C20/06_loan_application.png"
+      ]
+    }
+  ]
+}

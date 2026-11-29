@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Corazon Diaz Mercado",
+  "issue_date": "2023-02-04",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Cabiao, Nueva Ecija",
+  "amounts": {},
+  "tamper_indicators": []
+}

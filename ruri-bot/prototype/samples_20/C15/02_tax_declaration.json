@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Elena Ramos Santos",
+  "issue_date": "2021-01-21",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Carcar City, Cebu",
+  "amounts": {},
+  "tamper_indicators": []
+}

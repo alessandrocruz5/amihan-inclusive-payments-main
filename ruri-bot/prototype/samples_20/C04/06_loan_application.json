@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Pedro Bautista Galang",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Maligaya, Paniqui, Tarlac",
+  "birth_date": "1975-01-30",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 30000,
+    "declared_monthly_income": 12800
+  },
+  "tamper_indicators": []
+}

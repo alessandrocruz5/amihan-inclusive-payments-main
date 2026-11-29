@@ -1,0 +1,16 @@
+{
+  "doc_type": "gcash_statement",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Rodrigo Perez Villanueva",
+  "issue_date": "2026-11-17",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {
+    "cash_in_total": 13670.0,
+    "cash_out_total": 12670.0
+  },
+  "tamper_indicators": []
+}

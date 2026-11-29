@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Marites Gomez Salazar",
+  "issue_date": "2023-07-26",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Science City of Munoz, Nueva Ecija",
+  "amounts": {},
+  "tamper_indicators": []
+}

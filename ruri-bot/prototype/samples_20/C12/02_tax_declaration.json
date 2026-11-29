@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Rodrigo Perez Villanueva",
+  "issue_date": "2020-04-18",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Santiago City, Isabela",
+  "amounts": {},
+  "tamper_indicators": []
+}

@@ -1,0 +1,191 @@
+# SAMPLE agri-loan checklist for the prototype.
+# The clause IDs are PLACEHOLDERS. They are not from any real bank's policy or from BSP
+# rules. Replace this file with the pilot bank's actual policy before any real use.
+#
+# accepts:      document types the extractor may assign (see DOC_TYPES in app.py)
+# name_match:   the name on the document must match the applicant
+# expiry:       if the document shows an expiry date, it must not be in the past
+# max_age_days: the issue date must be no older than this many days
+#
+# Version 2 adds three sections AFTER `items`: cross_document_checks, tamper_checks and
+# core_banking_checks. app.py reads only `items` today, so the 6-document demo is unchanged.
+# The new sections are the contract for the Process/Lookup layers (see
+# docs/plans/2026-11-26-mvp-hardening/loan_file_assembly_agent_idea_a_project_documentation_6_day_dev_prompts.md)
+# and for samples_20/expected_20.json.
+
+version: 2
+product: agri_production_loan
+
+items:
+  - id: identity
+    label: Valid government ID
+    clause: POL-AGRI-1.1
+    accepts: [national_id, other_gov_id]
+    name_match: true
+    expiry: true
+
+  - id: farm_tenure
+    label: Proof of farm tenure (title, tax declaration, lease, or barangay farmer certification)
+    clause: POL-AGRI-1.2
+    accepts: [land_title, tax_declaration, lease_agreement, barangay_farmer_cert]
+    name_match: true
+
+  - id: farmer_registration
+    label: RSBSA farmer registration certificate
+    clause: POL-AGRI-1.3
+    accepts: [rsbsa_certificate]
+    name_match: true
+
+  - id: barangay_clearance
+    label: Barangay clearance issued within the last 6 months
+    clause: POL-AGRI-1.4
+    accepts: [barangay_clearance]
+    name_match: true
+    max_age_days: 180
+
+  - id: income_evidence
+    label: Income evidence (GCash/e-wallet statement or buyer receipts)
+    clause: POL-AGRI-1.5
+    accepts: [gcash_statement, buyer_receipt]
+    name_match: true
+
+  - id: application_form
+    label: Signed loan application form
+    clause: POL-AGRI-1.6
+    accepts: [loan_application]
+    name_match: true
+
+# ---------------------------------------------------------------------------------------------
+# v2 checks. Each one raises a FLAG with outcome `needs_officer_verification`. A flag never
+# approves, declines, scores or blocks a loan: agents prepare, people decide.
+#
+# Common keys:
+#   id, label, clause   as for items (clause IDs are PLACEHOLDERS, like the ones above)
+#   applies_to          document types whose fields are compared. Illegible documents are skipped.
+#   field               extracted field compared. Documents use the reader's field names
+#                       (name_on_document, address, birth_date, issue_date, expiry_date,
+#                       amounts.<key>, tamper_indicators). Core-banking fields are written
+#                       borrower.<field>, application.<field>, deposits.<field>, loans.<field>.
+#   compare_to          the record field, if any, that every document value is also checked against
+#   depends_on          check(s) that must pass first. If they fail, this check is "not_checked",
+#                       which is NOT a flag. The failed dependency is the flag.
+#   outcome             always needs_officer_verification
+#
+# Flag citations name both sides, e.g. "04_barangay_clearance.png#address" vs
+# "CIF-10013#address" or "APP-2026-0014#requested_amount".
+# ---------------------------------------------------------------------------------------------
+
+cross_document_checks:
+  - id: name_consistency
+    label: Borrower name is the same on every document and in the borrower record
+    clause: POL-AGRI-2.1
+    applies_to: [national_id, other_gov_id, land_title, tax_declaration, lease_agreement,
+                 barangay_farmer_cert, rsbsa_certificate, barangay_clearance, gcash_statement,
+                 buyer_receipt, loan_application]
+    field: name_on_document
+    compare_to: borrower.full_name
+    # Same normalisation as app.py names_match (accents, case and punctuation ignored).
+    # Every token of 2+ letters in one name must appear in the other, except that a middle
+    # name may appear as its initial ("Ana Lim Santos" == "SANTOS, ANA L.").
+    match: name_tokens
+    # Flag subject: each document whose name disagrees with most of the other documents. If the
+    # documents all agree but differ from the record (e.g. a surname change), the record is the subject.
+    outcome: needs_officer_verification
+
+  - id: address_consistency
+    label: Home address agrees between ID, barangay clearance, application and borrower record
+    clause: POL-AGRI-2.2
+    applies_to: [national_id, other_gov_id, barangay_clearance, loan_application]
+    field: address
+    compare_to: borrower.address
+    # Barangay and municipality must match after normalisation. Street/sitio may differ.
+    # Farm location on tenure documents is NOT a home address and is not compared.
+    match: barangay_and_municipality
+    outcome: needs_officer_verification
+
+  - id: birth_date_consistency
+    label: Birth date agrees between ID, application and borrower record
+    clause: POL-AGRI-2.3
+    applies_to: [national_id, other_gov_id, loan_application]
+    field: birth_date
+    compare_to: borrower.birth_date
+    match: exact
+    outcome: needs_officer_verification
+
+  - id: loan_amount_consistency
+    label: Amount on the signed application form matches the application record
+    clause: POL-AGRI-2.4
+    applies_to: [loan_application]
+    field: amounts.requested_amount
+    compare_to: application.requested_amount
+    depends_on: [borrower_record_found]
+    match: exact
+    outcome: needs_officer_verification
+
+tamper_checks:
+  - id: visual_alteration
+    label: Signs of editing on a document (font, size or colour change in one field, overwrite patch)
+    clause: POL-AGRI-3.1
+    applies_to: any
+    # The reader lists what it sees in tamper_indicators. A non-empty list raises the flag.
+    # The flag says "possible alteration, verify the original". It never says "fake".
+    field: tamper_indicators
+    outcome: needs_officer_verification
+
+  - id: date_plausibility
+    label: Document dates are possible (not issued in the future, not issued after expiry)
+    clause: POL-AGRI-3.2
+    applies_to: any
+    field: [issue_date, expiry_date]
+    rule: issue_date <= today AND (expiry_date is null OR issue_date < expiry_date)
+    outcome: needs_officer_verification
+
+  - id: income_plausibility
+    label: Declared monthly income is consistent with observed deposits
+    clause: POL-AGRI-3.3
+    applies_to: [loan_application]
+    field: amounts.declared_monthly_income
+    compare_to: deposits.inflow
+    depends_on: [borrower_record_found]
+    # Average monthly inflow over the last `window_months` full months on record (fewer if
+    # the account is younger). Flag when declared > max_ratio x that average.
+    window_months: 6
+    max_ratio: 3.0
+    # Evidence only: this is not a credit score and must not be used as one.
+    outcome: needs_officer_verification
+
+core_banking_checks:
+  # Exact lookups by borrower_id (CIF) against the core-banking records. No fuzzy matching.
+  - id: borrower_record_found
+    label: Borrower exists in the core-banking customer records
+    clause: POL-AGRI-4.1
+    lookup: borrower
+    outcome: needs_officer_verification
+
+  - id: membership_tenure
+    label: Member for at least 90 days before the application
+    clause: POL-AGRI-4.2
+    lookup: borrower
+    field: borrower.member_since
+    min_days: 90
+    depends_on: [borrower_record_found]
+    outcome: needs_officer_verification
+
+  - id: deposit_history
+    label: At least 3 months of deposit activity in the last 6 months
+    clause: POL-AGRI-4.3
+    lookup: deposits
+    field: deposits.inflow
+    window_months: 6
+    min_months_with_inflow: 3
+    depends_on: [borrower_record_found]
+    outcome: needs_officer_verification
+
+  - id: no_past_due
+    label: No active loan more than 30 days past due
+    clause: POL-AGRI-4.4
+    lookup: loans
+    field: loans.current_days_past_due
+    max_days_past_due: 30
+    depends_on: [borrower_record_found]
+    outcome: needs_officer_verification

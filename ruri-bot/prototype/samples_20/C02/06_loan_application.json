@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Ramon Dizon Aquino",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Dalwangan, Malaybalay City, Bukidnon",
+  "birth_date": "1979-11-02",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 50000,
+    "declared_monthly_income": 20800
+  },
+  "tamper_indicators": []
+}

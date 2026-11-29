@@ -1,0 +1,15 @@
+{
+  "doc_type": "barangay_clearance",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "CORAZON D. MERCADO",
+  "issue_date": "2026-09-28",
+  "expiry_date": null,
+  "address": "Brgy. Sto. Nino, Cabiao, Nueva Ecija",
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {},
+  "tamper_indicators": [
+    "issue_date: digits are larger and darker than the surrounding text and sit on a lighter patch (possible overwrite)"
+  ]
+}

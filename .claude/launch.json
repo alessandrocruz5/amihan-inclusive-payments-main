@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ruribot-offline",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "Set-Location ruri-bot\\prototype; $env:DEMO_OFFLINE='1'; .\\.venv\\Scripts\\uvicorn app:app --port 8000"],
+      "port": 8000
+    }
+  ]
+}

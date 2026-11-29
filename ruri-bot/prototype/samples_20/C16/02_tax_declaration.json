@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Arnel Cabrera Domingo",
+  "issue_date": "2023-05-11",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Alaminos City, Pangasinan",
+  "amounts": {},
+  "tamper_indicators": []
+}

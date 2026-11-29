@@ -1,0 +1,735 @@
+"""Case Engine: stateful loan-file cases with an append-only, hash-chained audit log.
+
+A case is a sequence of visits. Visit 1 is the first submission; each later visit adds or
+replaces documents. Each time something reaches the case (opened, documents, a chat reply) the
+agent loop runs once: planner.py writes a "plan" event (what the file still needs, the exact tool
+calls, which documents to read and which earlier readings to reuse), the plan is carried out, and a
+"plan_outcome" event records whether it was followed, what was resolved, and the next move.
+Every visit runs lookup -> process -> solution and appends events for every
+lookup, extraction, check, gap, flag, status change, borrower message and loan file, plus every
+time an officer opens the file. The case's state is rebuilt by replaying its events.
+
+Append-only and tamper-evident:
+  - one JSONL file per case, opened only in append mode; there is no update or delete API
+  - each event stores the hash of the previous event (a hash chain) and its own hash; a head file
+    keeps the last seq and hash, so a truncated tail is detected too. verify() checks all of it.
+  - events are frozen models when read back
+
+Agents prepare, people decide:
+  - agent statuses are only open -> incomplete | flagged | ready_for_review. There is no approved
+    or declined status and no score. The agent's loan file always carries officer_decision "pending".
+  - every agent payload is scanned for decision wording before it is written. A violation raises
+    and nothing is written.
+  - an officer opening a file is logged (who, which visit, which loan-file hash).
+  - the officer's own decision (approved | declined | more_info_requested) is one event kind,
+    "officer_decision", that only actor "officer" can write, through record_officer_decision().
+    It is bound to the exact loan-file hash that officer opened, so a decision always refers to a
+    file a person has seen. Approved or declined closes the case: no more visits or decisions.
+    "more_info_requested" reopens the loop: the borrower gets a cited message for the checklist
+    items the officer chose, and the next visit is checked again from the start.
+
+Borrower chat replies (replies.py): record_borrower_reply() logs the borrower's own words
+("borrower_reply", actor borrower, stored as written and never scanned or rewritten), then the
+agent's reading of them ("reply_interpreted": item, intent and a character span per claim), then
+the bank's cited answer (a "borrower_message"). Replies never change the loan file or the status:
+only documents do. Anything the agent cannot answer from policy is marked for a loan officer.
+
+
+Storage: CASE_STORE_DIR, default ruri-bot/prototype/.case_store/ (git-ignored by its own
+.gitignore). Synthetic data only. Not a production audit store: Neon is the plan for that.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import threading
+import uuid
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Callable, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict
+
+import time
+
+import lookup
+import planner
+import process
+import replies
+import solution
+from lookup import PH_TZ, Timeline
+
+BASE = Path(__file__).parent
+SAMPLES_20 = BASE / "samples_20"
+GENESIS = "0" * 64
+
+CASE_STATUSES = ("open", "incomplete", "flagged", "ready_for_review")  # agent statuses: no decision states, by design
+EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "check", "gap", "flag",
+               "status_changed", "borrower_message", "loan_file_assembled", "officer_viewed", "officer_decision",
+               "borrower_reply", "reply_interpreted", "plan", "plan_outcome")
+PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
+PERSON_KINDS = {"officer_viewed": "officer", "officer_decision": "officer", "borrower_reply": "borrower"}
+OFFICER_KINDS = ("officer_viewed", "officer_decision")      # the only kinds actor "officer" may write
+BORROWER_KINDS = ("documents_submitted", "borrower_reply")  # the only kinds actor "borrower" may write
+BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
+REPLY_ANSWER_SOURCE = "replies.answer"
+OFFICER_DECISIONS = ("approved", "declined", "more_info_requested")
+FINAL_DECISIONS = ("approved", "declined")
+OFFICER_DECISION_KEYS = {"officer", "decision", "reason", "items", "loan_file_sha256", "status"}
+OFFICER_REQUEST_SOURCE = "solution.compose_officer_request"
+Actor = Literal["system", "borrower", "officer", "lookup", "process", "solution", "planner"]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Event(_Strict):
+    seq: int
+    at: str              # ISO timestamp, PH time
+    case_id: str
+    visit: int
+    actor: Actor
+    kind: Literal[EVENT_KINDS]
+    source: str          # module/function or person that produced it
+    citations: tuple[str, ...]
+    payload: dict[str, Any]
+    prev_hash: str
+    hash: str
+
+
+class VisitView(_Strict):
+    visit: int
+    files: tuple[str, ...]
+    new_files: tuple[str, ...]
+    superseded: tuple[str, ...]
+    status: str
+    message: Optional[dict]
+    loan_file: dict
+    loan_file_sha256: str
+
+
+class CaseState(_Strict):
+    case_id: str
+    sample_case: str
+    applicant: str
+    borrower_id: Optional[str]
+    application_id: Optional[str]
+    preferred_language: Optional[str]
+    language: Optional[str]
+    reader: str
+    message_mode: str
+    as_of: date
+    status: str
+    status_history: tuple[tuple[int, str, str], ...]  # (visit, from, to)
+    files: tuple[str, ...]                             # current document paths
+    visits: tuple[VisitView, ...]
+    officer_views: tuple[dict, ...]
+    events: int
+    head_hash: str
+    officer_decision: Literal["pending", "approved", "declined"] = "pending"  # set only by a person
+    officer_actions: tuple[dict, ...] = ()  # every officer_decision event, oldest first
+    open_request: Optional[dict] = None     # a "more info" request the borrower has not answered yet
+    replies: tuple[dict, ...] = ()          # borrower chat replies with the agent's reading and answer
+    replies_for_officer: int = 0            # replies marked for an officer since an officer last opened the file
+    pending_questions: tuple[str, ...] = () # their reply ids
+    plans: tuple[dict, ...] = ()            # every loop iteration: {visit, at, seq, plan, outcome}
+    open_needs: tuple[dict, ...] = ()       # what the file still needs, from the latest plan outcome
+    loop: dict = {}                         # loop metrics for pilot reporting
+
+
+class DecisionGuardError(ValueError):
+    """Raised when something would record an automated decision. Nothing is written."""
+
+
+class CaseConflictError(ValueError):
+    """The request conflicts with the case's current state (closed case, newer loan file)."""
+
+
+# ---------- helpers ----------
+
+def _plan_citations(plan: planner.Plan, intake: process.CaseIntake) -> list[str]:
+    cites = [c for s in plan.steps for c in s.citations] + [c for n in plan.needs for c in n.clauses]
+    return list(dict.fromkeys(cites)) or [intake.ref]
+
+
+def _outcome_citations(plan: planner.Plan, outcome: planner.PlanOutcome, intake: process.CaseIntake) -> list[str]:
+    cites = [c for n in outcome.open_needs for c in n.clauses] + \
+            [c for n in plan.needs if n.key in outcome.resolved for c in n.clauses]
+    return list(dict.fromkeys(cites)) or [intake.ref]
+
+
+def _loop_metrics(plans: list[dict], open_needs) -> dict:
+    """Per-case figures for pilot reporting: loop iterations, documents read versus reused, how
+    many borrower items were asked for and resolved, and processing time."""
+    outs = [p["outcome"] for p in plans if p["outcome"]]
+    asked = {n["key"] for o in outs for n in o["open_needs"] if n["owner"] == "borrower"}
+    still = {n["key"] for n in open_needs if n["owner"] == "borrower"}
+    handed = next((o["iteration"] for o in outs if o["next"] == "hand_to_officer"), None)
+    return {"iterations": len(plans), "documents_read": sum(o["reads"] for o in outs),
+            "documents_reused": sum(o["reused"] for o in outs),
+            "needs_resolved": sum(len(o["resolved"]) for o in outs),
+            "borrower_items_asked": len(asked), "borrower_items_resolved": len(asked - still),
+            "first_handed_to_officer_iteration": handed,
+            "plans_not_followed": sum(1 for o in outs if not o["followed"]),
+            "processing_ms": sum(o["elapsed_ms"] for o in outs)}
+
+def _canon(obj) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def _sha(obj) -> str:
+    return hashlib.sha256(_canon(obj).encode()).hexdigest()
+
+
+def _strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield str(k)
+            yield from _strings(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _strings(v)
+
+
+def sample_sidecar_index() -> dict[str, Path]:
+    """sha256 of every samples_20 image -> its sidecar, so uploaded copies of synthetic samples
+    can be read offline. Other uploads have no sidecar and read as unreadable offline."""
+    if not hasattr(sample_sidecar_index, "cache"):
+        sample_sidecar_index.cache = {hashlib.sha256(p.read_bytes()).hexdigest(): p.with_suffix(".json")
+                                      for p in SAMPLES_20.rglob("*.png") if p.with_suffix(".json").is_file()}
+    return sample_sidecar_index.cache
+
+
+def default_store() -> Path:
+    return Path(os.environ.get("CASE_STORE_DIR") or (BASE / ".case_store"))
+
+
+# ---------- the engine ----------
+
+class CaseEngine:
+    def __init__(self, store_dir: Optional[Path] = None):
+        self.root = Path(store_dir or default_store())
+        self.root.mkdir(parents=True, exist_ok=True)
+        gi = self.root / ".gitignore"
+        if not gi.exists():
+            gi.write_text("# audit logs of synthetic demo cases: never commit\n*\n")
+        self._lock = threading.RLock()
+
+    # ----- storage -----
+    def _dir(self, case_id: str) -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9-]{3,64}", case_id):
+            raise KeyError(f"bad case id {case_id!r}")
+        return self.root / case_id
+
+    def _log(self, case_id):
+        return self._dir(case_id) / "events.jsonl"
+
+    def _head(self, case_id):
+        return self._dir(case_id) / "head.json"
+
+    def exists(self, case_id: str) -> bool:
+        try:
+            return self._log(case_id).is_file()
+        except KeyError:
+            return False
+
+    def _read_raw(self, case_id: str) -> list[dict]:
+        p = self._log(case_id)
+        if not p.is_file():
+            raise KeyError(f"unknown case {case_id!r}")
+        return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def events(self, case_id: str) -> tuple[Event, ...]:
+        return tuple(Event.model_validate(e) for e in self._read_raw(case_id))
+
+    def _guard(self, kind: str, payload: dict, citations, actor: str) -> None:
+        if kind not in EVENT_KINDS:
+            raise DecisionGuardError(f"event kind {kind!r} is not allowed")
+        if (kind in PERSON_KINDS and PERSON_KINDS[kind] != actor) or (actor == "officer" and kind not in OFFICER_KINDS) \
+                or (actor == "borrower" and kind not in BORROWER_KINDS) \
+                or ((kind in PLANNER_KINDS) != (actor == "planner")):
+            raise DecisionGuardError(f"actor {actor!r} cannot write a {kind} event")
+        if kind == "borrower_reply":
+            # The borrower's own words, kept exactly as written: checked for shape, not wording.
+            if set(payload) != BORROWER_REPLY_KEYS or not isinstance(payload["text"], str) \
+                    or not 0 < len(payload["text"]) <= replies.MAX_REPLY:
+                raise DecisionGuardError(f"borrower_reply payload must be {sorted(BORROWER_REPLY_KEYS)}, text 1-{replies.MAX_REPLY} chars")
+            return
+        if kind == "officer_decision":
+            # A person's decision and their own words: checked for shape, not for decision wording.
+            if set(payload) != OFFICER_DECISION_KEYS:
+                raise DecisionGuardError(f"officer_decision payload keys must be {sorted(OFFICER_DECISION_KEYS)}")
+            if payload["decision"] not in OFFICER_DECISIONS:
+                raise DecisionGuardError(f"decision {payload['decision']!r} is not one of {OFFICER_DECISIONS}")
+            return
+        for s in _strings({"payload": payload, "citations": list(citations)}):
+            m = solution.DECISION_WORDS.search(s)
+            if m:
+                raise DecisionGuardError(f"decision wording {m.group(0)!r} in {kind} event")
+        if kind == "status_changed" and payload.get("to") not in CASE_STATUSES:
+            raise DecisionGuardError(f"status {payload.get('to')!r} is not a case status")
+        if kind == "loan_file_assembled" and payload["loan_file"].get("officer_decision") != "pending":
+            raise DecisionGuardError("a loan file must carry officer_decision 'pending'")
+        if kind == "officer_viewed" and set(payload) - {"officer", "loan_file_sha256", "status"}:
+            raise DecisionGuardError("officer_viewed records who looked, not what they decided")
+
+    def _append(self, case_id: str, visit: int, actor: str, kind: str, source: str,
+                citations=(), payload: Optional[dict] = None) -> Event:
+        payload = payload or {}
+        self._guard(kind, payload, citations, actor)
+        with self._lock:
+            head = self._head(case_id)
+            seq, prev = (0, GENESIS)
+            if head.is_file():
+                h = json.loads(head.read_text())
+                seq, prev = h["seq"], h["hash"]
+            body = {"seq": seq + 1, "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
+                    "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
+                    "citations": list(dict.fromkeys(citations)), "payload": payload, "prev_hash": prev}
+            body["hash"] = _sha(body)
+            ev = Event.model_validate(body)  # validate before writing
+            self._dir(case_id).mkdir(parents=True, exist_ok=True)
+            with self._log(case_id).open("a", encoding="utf-8") as f:
+                f.write(_canon(body) + "\n")
+            head.write_text(json.dumps({"seq": ev.seq, "hash": ev.hash}))
+            return ev
+
+    def verify(self, case_id: str) -> tuple[bool, list[str]]:
+        """Recompute the hash chain and compare with the head file."""
+        problems, prev = [], GENESIS
+        try:
+            raw = self._read_raw(case_id)
+        except (KeyError, json.JSONDecodeError) as e:
+            return False, [f"cannot read log: {e}"]
+        for i, e in enumerate(raw, start=1):
+            body = {k: v for k, v in e.items() if k != "hash"}
+            if e.get("seq") != i:
+                problems.append(f"event {i}: seq {e.get('seq')}")
+            if e.get("prev_hash") != prev:
+                problems.append(f"event {i}: chain broken (prev_hash)")
+            if _sha(body) != e.get("hash"):
+                problems.append(f"event {i}: content changed (hash mismatch)")
+            prev = e.get("hash")
+        head = self._head(case_id)
+        h = json.loads(head.read_text()) if head.is_file() else {}
+        if h.get("seq") != len(raw) or h.get("hash") != prev:
+            problems.append(f"head says seq {h.get('seq')}, log has {len(raw)} events: log truncated or head altered")
+        return not problems, problems
+
+    # ----- extraction cache: lets the planner reuse a reading instead of reading a file again -----
+    # The full extraction lives in <case>/extractions/, outside the log; the extraction event stores
+    # its sha256, so a cached reading is only reused if it still matches what the log recorded.
+    def _ext_path(self, case_id: str, file_sha: str, reader: str) -> Path:
+        return self._dir(case_id) / "extractions" / f"{file_sha}_{reader}.json"
+
+    def _store_extraction(self, case_id: str, doc: process.ExtractedDocument, file_sha: str, reader: str) -> str:
+        body = _canon({k: v for k, v in doc.model_dump(mode="json").items() if k != "file"})
+        p = self._ext_path(case_id, file_sha, reader)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if not p.is_file() or p.read_text(encoding="utf-8") != body:
+            p.write_text(body, encoding="utf-8")
+        return hashlib.sha256(body.encode()).hexdigest()
+
+    def _extraction_index(self, case_id: str) -> dict[tuple[str, str], dict]:
+        """(file sha256, reader) -> the latest extraction event that recorded a hash for it."""
+        idx = {}
+        for e in self.events(case_id):
+            if e.kind == "extraction" and e.payload.get("extraction_sha256"):
+                idx[(e.payload["file_sha256"], e.payload["read_mode"])] = {
+                    "seq": e.seq, "visit": e.visit, "extraction_sha256": e.payload["extraction_sha256"]}
+        return idx
+
+    def _load_extraction(self, case_id: str, file_sha: str, reader: str, hit: dict) -> Optional[process.ExtractedDocument]:
+        p = self._ext_path(case_id, file_sha, reader)
+        if not p.is_file():
+            return None
+        body = p.read_text(encoding="utf-8")
+        if hashlib.sha256(body.encode()).hexdigest() != hit["extraction_sha256"]:
+            return None  # changed since it was logged: read the file again
+        return process.ExtractedDocument.model_validate({**json.loads(body), "file": "cached"})
+
+    # ----- running a visit: Plan -> Act -> Check -----
+    def _run_visit(self, case_id: str, visit: int, intake: process.CaseIntake, as_of: date, reader: str,
+                   message_mode: str, language: Optional[str], prev_status: str, trigger: str = "case_opened",
+                   fresh: Optional[dict] = None) -> None:
+        t0 = time.perf_counter()
+        st = self.get(case_id)
+        fresh, index = fresh or {}, self._extraction_index(case_id)
+        files, known, reused = [], {}, {}
+        for p in intake.files:
+            sha, name = hashlib.sha256(Path(p).read_bytes()).hexdigest(), Path(p).name
+            if p in fresh:
+                files.append(planner.FileInfo(path=p, name=name, sha256=sha, action="read",
+                                              note="new upload: read once at intake, which also decides what it replaces"))
+                known[p] = fresh[p]
+                continue
+            hit = index.get((sha, reader))
+            doc = self._load_extraction(case_id, sha, reader, hit) if hit else None
+            if doc:
+                files.append(planner.FileInfo(path=p, name=name, sha256=sha, action="reuse", from_visit=hit["visit"],
+                                              from_seq=hit["seq"], note=f"same file already read on visit {hit['visit']} "
+                                              f"(event {hit['seq']}); stored reading matches its logged hash"))
+                known[p], reused[p] = doc, {"reused_from_seq": hit["seq"], "reused_from_visit": hit["visit"]}
+            else:
+                files.append(planner.FileInfo(path=p, name=name, sha256=sha, action="read",
+                                              note="earlier reading missing or changed: read again" if hit else "not read yet"))
+        prior = [planner.Need(**n) for n in st.open_needs] if st.plans else planner.initial_needs()
+        plan = planner.plan_visit(len(st.plans) + 1, trigger, intake, files, prior)
+        self._append(case_id, visit, "planner", "plan", "planner.plan_visit", _plan_citations(plan, intake),
+                     plan.model_dump(mode="json"))
+
+        tl = Timeline(case_id)
+        out = solution.run_case(intake, as_of, reader=reader, mode=message_mode, language=language, timeline=tl,
+                                known=known, reused=reused)
+        shas = {f.name: f.sha256 for f in files}
+        docs = {d.file: d for d in out.result.documents}
+        for e in tl.events:  # every lookup, extraction and check, as it happened
+            if e.actor == "lookup":
+                self._append(case_id, visit, "lookup", "lookup", f"lookup.{e.step}",
+                             e.outputs.get("citations", []), {"query": e.inputs, "found": e.outputs.get("found"),
+                                                              "data_source": e.outputs.get("source"), "logged_at": e.at})
+            elif e.step in ("extract_document", "reuse_extraction"):
+                name = e.inputs["file"]
+                ext_sha = self._store_extraction(case_id, docs[name], shas[name], reader)
+                tool = "read_document" if e.step == "extract_document" else "reuse_extraction"
+                self._append(case_id, visit, "process", "extraction", f"process.{tool}[{e.inputs['reader']}]",
+                             [f"{name}#{f}" for f in e.outputs.get("fields", [])],
+                             {"file": name, **e.outputs, "file_sha256": shas[name], "read_mode": reader,
+                              "extraction_sha256": ext_sha, "reused_from_seq": e.inputs.get("reused_from_seq"),
+                              "logged_at": e.at})
+            elif e.step.startswith("check:"):
+                cites = e.inputs.get("clauses") or ([e.inputs["clause"]] if "clause" in e.inputs else [])
+                self._append(case_id, visit, "process", "check", f"process.{e.step}", cites,
+                             {**e.outputs, "logged_at": e.at})
+        res, msg, lf = out.result, out.message, out.loan_file
+        for g in res.gaps:
+            self._append(case_id, visit, "process", "gap", "process.completeness",
+                         [g.clause] + ([f"{g.file}#doc_type"] if g.file else []), g.model_dump(mode="json"))
+        for f in res.flags:
+            self._append(case_id, visit, "process", "flag", f"process.check:{f.check}",
+                         [f.clause, *f.evidence], f.model_dump(mode="json"))
+        if res.status != prev_status:
+            # the clauses behind the new status: the gaps and flags, or (nothing outstanding) the
+            # checklist clauses that are now all met
+            basis = list(res.gap_clauses) + list(res.flag_clauses) or [r.clause for r in res.checklist]
+            self._append(case_id, visit, "system", "status_changed", "case_engine", basis,
+                         {"from": prev_status, "to": res.status})
+        if msg:
+            self._append(case_id, visit, "solution", "borrower_message", f"solution.compose_borrower_message[{msg.generator}]",
+                         msg.citations, msg.model_dump(mode="json"))
+        lf_json = lf.model_dump(mode="json")
+        self._append(case_id, visit, "solution", "loan_file_assembled", "solution.assemble_loan_file",
+                     [r.clause for r in lf.cited_rules],
+                     {"loan_file": lf_json, "loan_file_sha256": _sha(lf_json),
+                      "loan_file_markdown": solution.to_markdown(lf), "status": lf.status})
+        outcome = planner.review_visit(plan, tl.events, res, msg, list(st.pending_questions),
+                                       int((time.perf_counter() - t0) * 1000))
+        self._append(case_id, visit, "planner", "plan_outcome", "planner.review_visit",
+                     _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
+
+    # ----- public API -----
+    def open_case(self, sample_case: str, language: Optional[str] = None, reader: str = "offline",
+                  message_mode: str = "offline", actor: str = "borrower") -> CaseState:
+        intake = process.load_case(sample_case)  # KeyError for unknown cases
+        if language is not None and language not in solution.LANG_NAMES:
+            raise ValueError(f"unsupported language {language!r}")
+        as_of = date.fromisoformat(json.loads((SAMPLES_20 / "cases.json").read_text())["as_of"])
+        case_id = f"{sample_case}-{uuid.uuid4().hex[:8]}"
+        with self._lock:
+            self._append(case_id, 1, "system", "case_opened", "case_engine.open_case", [f"{intake.ref}.applicant"],
+                         {"sample_case": sample_case, "applicant": intake.applicant, "borrower_id": intake.borrower_id,
+                          "application_id": intake.application_id, "product": intake.product,
+                          "preferred_language": intake.preferred_language, "language": language,
+                          "reader": reader, "message_mode": message_mode, "as_of": as_of.isoformat(),
+                          "intake_ref": intake.ref})
+            self._append(case_id, 1, actor, "documents_submitted", f"{actor}.upload",
+                         [Path(f).name for f in intake.files],
+                         {"files": self._describe(intake.files), "superseded": []})
+            self._run_visit(case_id, 1, intake, as_of, reader, message_mode, language, "open", trigger="case_opened")
+        return self.get(case_id)
+
+    def _describe(self, paths) -> list[dict]:
+        return [{"name": Path(p).name, "path": str(p), "sha256": hashlib.sha256(Path(p).read_bytes()).hexdigest()}
+                for p in paths]
+
+    def submit_documents(self, case_id: str, paths: list[str], actor: str = "borrower",
+                         upload_names: Optional[list[str]] = None) -> CaseState:
+        """A return visit. Files outside samples_20 are copied into the case store first (with the
+        synthetic sidecar when the bytes match a sample), so later visits can re-read them."""
+        if not paths:
+            raise ValueError("no documents submitted")
+        st = self.get(case_id)
+        if st.officer_decision != "pending":
+            raise CaseConflictError(f"case {case_id} is closed ({st.officer_decision} by a loan officer); "
+                                    "open a new case for a new application")
+        visit = len(st.visits) + 1
+        stored = []
+        fdir = self._dir(case_id) / "files"
+        index = sample_sidecar_index()
+        with self._lock:
+            for i, p in enumerate(paths, start=1):
+                p = Path(p)
+                if SAMPLES_20.resolve() in p.resolve().parents:
+                    stored.append(str(p))
+                    continue
+                fdir.mkdir(parents=True, exist_ok=True)
+                name = (upload_names[i - 1] if upload_names else p.name)
+                stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(name).stem)[:60] or "file"
+                dest = fdir / f"visit{visit}_{i:02d}_{stem}{Path(name).suffix[:8] or '.bin'}"
+                data = p.read_bytes()
+                dest.write_bytes(data)
+                side = index.get(hashlib.sha256(data).hexdigest())
+                if side and st.reader == "offline":
+                    shutil.copyfile(side, dest.with_suffix(".json"))
+                stored.append(str(dest))
+            intake = self._intake(st)
+            prior_types = self._last_doc_types(case_id)  # doc type of each current file, from extraction events
+            covered, fresh = set(), {}
+            for p in stored:  # read once here; the visit reuses this reading
+                fresh[p] = process.read_document(Path(p), st.reader)
+                item = solution._item_for_doctype(fresh[p].doc_type)
+                if item:
+                    covered.add(item)
+            superseded = [f for f in st.files if solution._item_for_doctype(prior_types.get(Path(f).name, "other")) in covered]
+            files = tuple(f for f in st.files if f not in superseded) + tuple(stored)
+            self._append(case_id, visit, actor, "documents_submitted", f"{actor}.upload",
+                         [Path(f).name for f in stored],
+                         {"files": self._describe(stored), "superseded": [Path(f).name for f in superseded],
+                          "covers": sorted(covered)})
+            self._run_visit(case_id, visit, intake.model_copy(update={"files": files}), st.as_of, st.reader,
+                            st.message_mode, st.language, st.status, trigger="documents_submitted", fresh=fresh)
+        return self.get(case_id)
+
+    def record_officer_view(self, case_id: str, officer: str) -> CaseState:
+        officer = (officer or "").strip()
+        if not officer or len(officer) > 80:
+            raise ValueError("officer name required (max 80 characters)")
+        st = self.get(case_id)
+        last = st.visits[-1]
+        self._append(case_id, last.visit, "officer", "officer_viewed", f"officer:{officer}",
+                     [last.loan_file["case_id"]], {"officer": officer, "loan_file_sha256": last.loan_file_sha256,
+                                                   "status": last.status})
+        return self.get(case_id)
+
+    def record_officer_decision(self, case_id: str, officer: str, decision: str, loan_file_sha256: str,
+                                reason: str = "", items: Optional[list[str]] = None) -> CaseState:
+        """Records a loan officer's own decision on the latest loan file. RuriBot never calls this:
+        it is the officer's action, made in the UI, and it is logged like everything else.
+
+        approved / declined   closes the case. A reason is required to decline, and to approve a
+                              file the agent left incomplete or flagged.
+        more_info_requested   needs a reason and at least one checklist item; the borrower gets a
+                              cited message for those items and can return with documents."""
+        officer = (officer or "").strip()
+        if not officer or len(officer) > 80:
+            raise ValueError("officer name required (max 80 characters)")
+        if decision not in OFFICER_DECISIONS:
+            raise ValueError(f"decision must be one of {', '.join(OFFICER_DECISIONS)}")
+        reason = (reason or "").strip()
+        if len(reason) > 1000:
+            raise ValueError("reason is limited to 1000 characters")
+        items = list(dict.fromkeys(i.strip() for i in (items or []) if i and i.strip()))
+        with self._lock:
+            st = self.get(case_id)
+            if st.officer_decision != "pending":
+                raise CaseConflictError(f"case {case_id} is already closed ({st.officer_decision})")
+            last = st.visits[-1]
+            if loan_file_sha256 != last.loan_file_sha256:
+                raise CaseConflictError(f"the loan file changed since it was opened (now visit {last.visit}); "
+                                        "reload it and review the latest version")
+            if not any(v["officer"] == officer and v["loan_file_sha256"] == last.loan_file_sha256
+                       for v in st.officer_views):
+                raise ValueError(f"{officer} has not opened this version of the loan file; open it before deciding")
+            if decision in ("declined", "more_info_requested") and not reason:
+                raise ValueError(f"a reason is required for {decision.replace('_', ' ')}")
+            if decision == "approved" and last.status != "ready_for_review" and not reason:
+                raise ValueError(f"this loan file is {last.status.replace('_', ' ')}: give a reason to approve it "
+                                 "with open gaps or flags")
+            message = None
+            if decision == "more_info_requested":
+                if st.open_request:
+                    raise CaseConflictError("more information was already requested; wait for the borrower's documents")
+                if not items:
+                    raise ValueError("choose at least one checklist item to request from the borrower")
+                # composed before anything is written, so a bad item leaves the log untouched
+                message = solution.compose_officer_request(self._intake(st), items, case_id=last.loan_file["case_id"],
+                                                           language=st.language, mode=st.message_mode)
+            elif items:
+                raise ValueError("checklist items only apply to a request for more information")
+            clauses = list(message.citations) if message else []
+            self._append(case_id, last.visit, "officer", "officer_decision", f"officer:{officer}",
+                         [last.loan_file["case_id"], *clauses],
+                         {"officer": officer, "decision": decision, "reason": reason, "items": items,
+                          "loan_file_sha256": last.loan_file_sha256, "status": last.status})
+            if message:
+                self._append(case_id, last.visit, "solution", "borrower_message",
+                             f"{OFFICER_REQUEST_SOURCE}[{message.generator}]", message.citations,
+                             message.model_dump(mode="json"))
+        return self.get(case_id)
+
+    def outstanding(self, st: CaseState) -> tuple[list[replies.Outstanding], dict[str, str]]:
+        """What the borrower still has to bring (from the latest visit's gap list and loan file,
+        plus an open officer request), and the checklist items on file (item -> clause)."""
+        last = st.visits[-1]
+        out: dict[str, replies.Outstanding] = {}
+        for it in (last.message or {}).get("items", []):
+            out[it["key"]] = replies.Outstanding(key=it["key"], clauses=tuple(it["clauses"]), reason_code=it["reason_code"],
+                                                 params=it["params"], source="agent")
+        for row in last.loan_file["document_matrix"]:
+            if row["status"] != "present" and row["item"] not in out:
+                out[row["item"]] = replies.Outstanding(key=row["item"], clauses=(row["clause"],), reason_code=None,
+                                                       params={}, source="agent")
+        for it in ((st.open_request or {}).get("message") or {}).get("items", []):
+            out.setdefault(it["key"], replies.Outstanding(key=it["key"], clauses=tuple(it["clauses"]), reason_code=None,
+                                                          params={}, source="officer"))
+        on_file = {r["item"]: r["clause"] for r in last.loan_file["document_matrix"]
+                   if r["status"] == "present" and r["item"] not in out}
+        return list(out.values()), on_file
+
+    def record_borrower_reply(self, case_id: str, text: str, channel: str = "chat",
+                              live: Optional[Callable[[str, list[str]], list[dict]]] = None) -> CaseState:
+        """A borrower's chat reply: logged as written, read against the current file, answered with
+        citations. It changes no document, status or loan file; anything the agent cannot answer
+        from policy is marked for a loan officer. `live(text, keys)` overrides the live reader (tests)."""
+        if channel not in ("chat", "sms"):
+            raise ValueError("channel must be chat or sms")
+        text = (text or "").strip()
+        with self._lock:
+            t0 = time.perf_counter()
+            st = self.get(case_id)
+            last = st.visits[-1]
+            closed = st.officer_decision != "pending"
+            outstanding, on_file = self.outstanding(st)
+            reply_id = f"R{len(st.replies) + 1}"
+            intake = self._intake(st)
+            prior = [planner.Need(**n) for n in st.open_needs] if st.plans else planner.initial_needs()
+            plan = planner.plan_reply(len(st.plans) + 1, reply_id, prior)
+            # read and answer before anything is written, so a bad reply leaves the log untouched
+            reading = replies.interpret(reply_id, text, outstanding, on_file, closed=closed,
+                                        mode=st.message_mode, live=live)
+            language = st.language or solution.borrower_language(None, intake)
+            ans = replies.answer(reading, last.loan_file["case_id"], st.applicant, language, outstanding, on_file,
+                                 closed=closed)
+            self._append(case_id, last.visit, "borrower", "borrower_reply", f"borrower.{channel}", [],
+                         {"reply_id": reply_id, "text": text, "channel": channel})
+            self._append(case_id, last.visit, "planner", "plan", "planner.plan_reply", _plan_citations(plan, intake),
+                         plan.model_dump(mode="json"))
+            self._append(case_id, last.visit, "process", "reply_interpreted", f"replies.interpret[{reading.interpreter}]",
+                         [reply_id, *dict.fromkeys(c for l in reading.links for c in l.clauses)],
+                         reading.model_dump(mode="json"))
+            self._append(case_id, last.visit, "solution", "borrower_message", f"{REPLY_ANSWER_SOURCE}[{ans.generator}]",
+                         [reply_id, *ans.citations], ans.model_dump(mode="json"))
+            outcome = planner.review_reply(plan, reply_id, reading.needs_officer, int((time.perf_counter() - t0) * 1000))
+            self._append(case_id, last.visit, "planner", "plan_outcome", "planner.review_reply",
+                         _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
+        return self.get(case_id)
+
+    def _last_doc_types(self, case_id) -> dict[str, str]:
+        types = {}
+        for e in self.events(case_id):
+            if e.kind == "extraction":
+                types[e.payload["file"]] = e.payload["doc_type"]
+        return types
+
+    def _intake(self, st: CaseState) -> process.CaseIntake:
+        base = process.load_case(st.sample_case)
+        return base.model_copy(update={"files": st.files})
+
+    def get(self, case_id: str) -> CaseState:
+        """Rebuild the case by replaying its events."""
+        evs = self.events(case_id)
+        if not evs or evs[0].kind != "case_opened":
+            raise KeyError(f"unknown case {case_id!r}")
+        o = evs[0].payload
+        files: list[str] = []
+        status, history, views = "open", [], []
+        decision, actions, open_request = "pending", [], None
+        reply_log, last_view_seq = [], 0
+        plans, open_needs = [], []
+        visits: dict[int, dict] = {}
+        for e in evs:
+            v = visits.setdefault(e.visit, {"visit": e.visit, "new_files": (), "superseded": (), "message": None})
+            if e.kind == "documents_submitted":
+                new = [f["path"] for f in e.payload["files"]]
+                gone = set(e.payload["superseded"])
+                files = [f for f in files if Path(f).name not in gone] + new
+                v.update(new_files=tuple(Path(f).name for f in new), superseded=tuple(e.payload["superseded"]),
+                         files=tuple(Path(f).name for f in files))
+                open_request = None  # the borrower came back: the agent checks everything again
+            elif e.kind == "status_changed":
+                history.append((e.visit, e.payload["from"], e.payload["to"]))
+                status = e.payload["to"]
+            elif e.kind == "borrower_message" and e.source.startswith(OFFICER_REQUEST_SOURCE):
+                if actions:
+                    actions[-1]["message"] = e.payload
+            elif e.kind == "plan":
+                plans.append({"visit": e.visit, "at": e.at, "seq": e.seq, "plan": e.payload, "outcome": None})
+            elif e.kind == "plan_outcome":
+                if plans:
+                    plans[-1]["outcome"] = e.payload
+                    open_needs = e.payload["open_needs"]
+            elif e.kind == "borrower_reply":
+                reply_log.append({**e.payload, "visit": e.visit, "at": e.at, "seq": e.seq, "reading": None, "answer": None})
+            elif e.kind == "reply_interpreted":
+                if reply_log:
+                    reply_log[-1]["reading"] = e.payload
+            elif e.kind == "borrower_message" and e.source.startswith(REPLY_ANSWER_SOURCE):
+                if reply_log:
+                    reply_log[-1]["answer"] = e.payload
+            elif e.kind == "borrower_message":
+                v["message"] = e.payload
+            elif e.kind == "officer_decision":
+                actions.append({**e.payload, "visit": e.visit, "at": e.at, "seq": e.seq, "message": None})
+                if e.payload["decision"] in FINAL_DECISIONS:
+                    decision = e.payload["decision"]
+                else:
+                    open_request = actions[-1]
+            elif e.kind == "loan_file_assembled":
+                v.update(loan_file=e.payload["loan_file"], loan_file_sha256=e.payload["loan_file_sha256"],
+                         status=e.payload["status"])
+            elif e.kind == "officer_viewed":
+                last_view_seq = e.seq
+                views.append({"officer": e.payload["officer"], "visit": e.visit, "at": e.at,
+                              "loan_file_sha256": e.payload["loan_file_sha256"]})
+        done = [VisitView(**v) for _, v in sorted(visits.items()) if "loan_file" in v]
+        pending = [r["reply_id"] for r in reply_log
+                   if r["seq"] > last_view_seq and r["reading"] and r["reading"]["needs_officer"]]
+        return CaseState(case_id=case_id, sample_case=o["sample_case"], applicant=o["applicant"],
+                         borrower_id=o["borrower_id"], application_id=o["application_id"],
+                         preferred_language=o["preferred_language"], language=o["language"], reader=o["reader"],
+                         message_mode=o["message_mode"], as_of=date.fromisoformat(o["as_of"]), status=status,
+                         status_history=tuple(history), files=tuple(files), visits=tuple(done),
+                         officer_views=tuple(views), events=len(evs), head_hash=evs[-1].hash,
+                         officer_decision=decision, officer_actions=tuple(actions), open_request=open_request,
+                         replies=tuple(reply_log), replies_for_officer=len(pending),
+                         pending_questions=tuple(pending), plans=tuple(plans), open_needs=tuple(open_needs),
+                         loop=_loop_metrics(plans, open_needs))
+
+    def markdown(self, case_id: str, visit: Optional[int] = None) -> str:
+        for e in reversed(self.events(case_id)):
+            if e.kind == "loan_file_assembled" and (visit is None or e.visit == visit):
+                return e.payload["loan_file_markdown"]
+        raise KeyError("no loan file yet")
+
+    def list_cases(self) -> list[dict]:
+        out = []
+        for d in sorted(self.root.iterdir()):
+            if d.is_dir() and (d / "events.jsonl").is_file():
+                try:
+                    st = self.get(d.name)
+                except Exception:
+                    continue
+                out.append({"case_id": st.case_id, "sample_case": st.sample_case, "applicant": st.applicant,
+                            "status": st.status, "visits": len(st.visits), "events": st.events,
+                            "officer_views": len(st.officer_views), "officer_decision": st.officer_decision,
+                            "more_info_requested": st.open_request is not None,
+                            "replies": len(st.replies), "replies_for_officer": st.replies_for_officer,
+                            "next": st.plans[-1]["outcome"]["next"] if st.plans and st.plans[-1]["outcome"] else None,
+                            "loop": st.loop})
+        return out

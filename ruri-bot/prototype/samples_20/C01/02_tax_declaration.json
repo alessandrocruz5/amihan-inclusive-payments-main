@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Ana Lim Santos",
+  "issue_date": "2024-09-03",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Talavera, Nueva Ecija",
+  "amounts": {},
+  "tamper_indicators": []
+}

@@ -1,0 +1,657 @@
+{
+  "as_of": "2026-11-28",
+  "policy_version": 2,
+  "status_rule": "incomplete if any gap; else flagged if any flag; else ready_for_review",
+  "categories": {
+    "clean": 6,
+    "missing_documents": 5,
+    "cross_document_mismatch": 4,
+    "expired_unreadable_unrelated": 3,
+    "alteration_plausibility": 2
+  },
+  "cases": {
+    "C01": {
+      "applicant": "Ana L. Santos",
+      "borrower_id": "CIF-10001",
+      "category": "clean",
+      "note": "Clean repeat borrower, PhilSys ID, tax declaration, e-wallet statement.",
+      "expected_status": "ready_for_review",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [],
+      "flag_clauses": []
+    },
+    "C02": {
+      "applicant": "Ramon D. Aquino",
+      "borrower_id": "CIF-10002",
+      "category": "clean",
+      "note": "Clean first-time borrower, land title, buyer receipts.",
+      "expected_status": "ready_for_review",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [],
+      "flag_clauses": []
+    },
+    "C03": {
+      "applicant": "Liza M. Ocampo",
+      "borrower_id": "CIF-10003",
+      "category": "clean",
+      "note": "Clean repeat borrower farming leased land.",
+      "expected_status": "ready_for_review",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [],
+      "flag_clauses": []
+    },
+    "C04": {
+      "applicant": "Pedro B. Galang",
+      "borrower_id": "CIF-10004",
+      "category": "clean",
+      "note": "Clean, driver's license, barangay farmer certification.",
+      "expected_status": "ready_for_review",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [],
+      "flag_clauses": []
+    },
+    "C05": {
+      "applicant": "Josefina A. Ramos",
+      "borrower_id": "CIF-10005",
+      "category": "clean",
+      "note": "Clean repeat borrower, Hiligaynon speaker.",
+      "expected_status": "ready_for_review",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [],
+      "flag_clauses": []
+    },
+    "C06": {
+      "applicant": "Carlos M. Reyes",
+      "borrower_id": "CIF-10006",
+      "category": "clean",
+      "note": "Clean first-time borrower, larger farm.",
+      "expected_status": "ready_for_review",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [],
+      "flag_clauses": []
+    },
+    "C07": {
+      "applicant": "Teresita C. Navarro",
+      "borrower_id": "CIF-10007",
+      "category": "missing_documents",
+      "note": "Signed application form not uploaded.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "missing"
+      },
+      "gaps": [
+        {
+          "item": "application_form",
+          "clause": "POL-AGRI-1.6",
+          "status": "missing",
+          "file": null,
+          "reason_code": null
+        }
+      ],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [
+        "POL-AGRI-1.6"
+      ],
+      "flag_clauses": []
+    },
+    "C08": {
+      "applicant": "Ernesto V. Pascual",
+      "borrower_id": "CIF-10008",
+      "category": "missing_documents",
+      "note": "Barangay clearance not uploaded.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "missing",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [
+        {
+          "item": "barangay_clearance",
+          "clause": "POL-AGRI-1.4",
+          "status": "missing",
+          "file": null,
+          "reason_code": null
+        }
+      ],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [
+        "POL-AGRI-1.4"
+      ],
+      "flag_clauses": []
+    },
+    "C09": {
+      "applicant": "Gloria S. Manalo",
+      "borrower_id": "CIF-10009",
+      "category": "missing_documents",
+      "note": "No farm tenure proof. New member (60 days): tenure and deposit-history flags.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "missing",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [
+        {
+          "item": "farm_tenure",
+          "clause": "POL-AGRI-1.2",
+          "status": "missing",
+          "file": null,
+          "reason_code": null
+        }
+      ],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "membership_tenure",
+          "kind": "core_banking",
+          "clause": "POL-AGRI-4.2",
+          "subject": "CIF-10009",
+          "evidence": [
+            "CIF-10009#member_since"
+          ],
+          "outcome": "needs_officer_verification"
+        },
+        {
+          "check": "deposit_history",
+          "kind": "core_banking",
+          "clause": "POL-AGRI-4.3",
+          "subject": "CIF-10009",
+          "evidence": [
+            "DEP-10009-2026-09",
+            "DEP-10009-2026-10"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [
+        "POL-AGRI-1.2"
+      ],
+      "flag_clauses": [
+        "POL-AGRI-4.2",
+        "POL-AGRI-4.3"
+      ]
+    },
+    "C10": {
+      "applicant": "Danilo F. Castillo",
+      "borrower_id": "CIF-10010",
+      "category": "missing_documents",
+      "note": "Two items missing. Active loan 45 days past due.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "missing",
+        "application_form": "missing"
+      },
+      "gaps": [
+        {
+          "item": "income_evidence",
+          "clause": "POL-AGRI-1.5",
+          "status": "missing",
+          "file": null,
+          "reason_code": null
+        },
+        {
+          "item": "application_form",
+          "clause": "POL-AGRI-1.6",
+          "status": "missing",
+          "file": null,
+          "reason_code": null
+        }
+      ],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "no_past_due",
+          "kind": "core_banking",
+          "clause": "POL-AGRI-4.4",
+          "subject": "LN-10010-02",
+          "evidence": [
+            "LN-10010-02#current_days_past_due"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [
+        "POL-AGRI-1.5",
+        "POL-AGRI-1.6"
+      ],
+      "flag_clauses": [
+        "POL-AGRI-4.4"
+      ]
+    },
+    "C11": {
+      "applicant": "Rowena T. Aguilar",
+      "borrower_id": null,
+      "category": "missing_documents",
+      "note": "No RSBSA certificate. Walk-in with no core-banking record.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "missing",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [
+        {
+          "item": "farmer_registration",
+          "clause": "POL-AGRI-1.3",
+          "status": "missing",
+          "file": null,
+          "reason_code": null
+        }
+      ],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "borrower_record_found",
+          "kind": "core_banking",
+          "clause": "POL-AGRI-4.1",
+          "subject": "cases.json#C11.borrower_id",
+          "evidence": [],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [
+        "POL-AGRI-1.3"
+      ],
+      "flag_clauses": [
+        "POL-AGRI-4.1"
+      ]
+    },
+    "C12": {
+      "applicant": "Rodrigo P. Villanueva",
+      "borrower_id": "CIF-10012",
+      "category": "cross_document_mismatch",
+      "note": "Surname misspelled on the barangay clearance.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "problem",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [
+        {
+          "item": "barangay_clearance",
+          "clause": "POL-AGRI-1.4",
+          "status": "problem",
+          "file": "04_barangay_clearance.png",
+          "reason_code": "name_mismatch"
+        }
+      ],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "name_consistency",
+          "kind": "cross_document",
+          "clause": "POL-AGRI-2.1",
+          "subject": "04_barangay_clearance.png",
+          "evidence": [
+            "04_barangay_clearance.png#name_on_document",
+            "CIF-10012#full_name"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [
+        "POL-AGRI-1.4"
+      ],
+      "flag_clauses": [
+        "POL-AGRI-2.1"
+      ]
+    },
+    "C13": {
+      "applicant": "Marites G. Salazar",
+      "borrower_id": "CIF-10013",
+      "category": "cross_document_mismatch",
+      "note": "Barangay clearance shows a different barangay and city from the ID and record.",
+      "expected_status": "flagged",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "address_consistency",
+          "kind": "cross_document",
+          "clause": "POL-AGRI-2.2",
+          "subject": "04_barangay_clearance.png",
+          "evidence": [
+            "04_barangay_clearance.png#address",
+            "01_national_id.png#address",
+            "CIF-10013#address"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [],
+      "flag_clauses": [
+        "POL-AGRI-2.2"
+      ]
+    },
+    "C14": {
+      "applicant": "Benjamin O. Lopez",
+      "borrower_id": "CIF-10014",
+      "category": "cross_document_mismatch",
+      "note": "Signed form says PHP 80,000; application record says PHP 30,000.",
+      "expected_status": "flagged",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "loan_amount_consistency",
+          "kind": "cross_document",
+          "clause": "POL-AGRI-2.4",
+          "subject": "06_loan_application.png",
+          "evidence": [
+            "06_loan_application.png#amounts.requested_amount",
+            "APP-2026-0014#requested_amount"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [],
+      "flag_clauses": [
+        "POL-AGRI-2.4"
+      ]
+    },
+    "C15": {
+      "applicant": "Elena R. Santos",
+      "borrower_id": "CIF-10015",
+      "category": "cross_document_mismatch",
+      "note": "All documents say Santos; core-banking record still says Mendoza.",
+      "expected_status": "flagged",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "name_consistency",
+          "kind": "cross_document",
+          "clause": "POL-AGRI-2.1",
+          "subject": "CIF-10015",
+          "evidence": [
+            "CIF-10015#full_name",
+            "01_national_id.png#name_on_document",
+            "02_tax_declaration.png#name_on_document",
+            "03_rsbsa_certificate.png#name_on_document",
+            "04_barangay_clearance.png#name_on_document",
+            "05_gcash_statement.png#name_on_document",
+            "06_loan_application.png#name_on_document"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [],
+      "flag_clauses": [
+        "POL-AGRI-2.1"
+      ]
+    },
+    "C16": {
+      "applicant": "Arnel C. Domingo",
+      "borrower_id": "CIF-10016",
+      "category": "expired_unreadable_unrelated",
+      "note": "Driver's license expired 200 days ago.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "problem",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [
+        {
+          "item": "identity",
+          "clause": "POL-AGRI-1.1",
+          "status": "problem",
+          "file": "01_drivers_license.png",
+          "reason_code": "expired"
+        }
+      ],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [
+        "POL-AGRI-1.1"
+      ],
+      "flag_clauses": []
+    },
+    "C17": {
+      "applicant": "Imelda R. Fernandez",
+      "borrower_id": "CIF-10017",
+      "category": "expired_unreadable_unrelated",
+      "note": "Barangay clearance photo too blurry to read.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "problem",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [
+        {
+          "item": "barangay_clearance",
+          "clause": "POL-AGRI-1.4",
+          "status": "problem",
+          "file": "04_barangay_clearance.png",
+          "reason_code": "illegible"
+        }
+      ],
+      "unrecognised": [],
+      "flags": [],
+      "gap_clauses": [
+        "POL-AGRI-1.4"
+      ],
+      "flag_clauses": []
+    },
+    "C18": {
+      "applicant": "Nestor A. Garcia",
+      "borrower_id": "CIF-10018",
+      "category": "expired_unreadable_unrelated",
+      "note": "Unrelated farm photo uploaded instead of income evidence.",
+      "expected_status": "incomplete",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "missing",
+        "application_form": "present"
+      },
+      "gaps": [
+        {
+          "item": "income_evidence",
+          "clause": "POL-AGRI-1.5",
+          "status": "missing",
+          "file": null,
+          "reason_code": null
+        }
+      ],
+      "unrecognised": [
+        "05_unrelated_photo.png"
+      ],
+      "flags": [],
+      "gap_clauses": [
+        "POL-AGRI-1.5"
+      ],
+      "flag_clauses": []
+    },
+    "C19": {
+      "applicant": "Corazon D. Mercado",
+      "borrower_id": "CIF-10019",
+      "category": "alteration_plausibility",
+      "note": "Clearance issue date overwritten in a different font (original ~10 months old).",
+      "expected_status": "flagged",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "visual_alteration",
+          "kind": "tamper",
+          "clause": "POL-AGRI-3.1",
+          "subject": "04_barangay_clearance.png",
+          "evidence": [
+            "04_barangay_clearance.png#tamper_indicators"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [],
+      "flag_clauses": [
+        "POL-AGRI-3.1"
+      ]
+    },
+    "C20": {
+      "applicant": "Victor S. Tolentino",
+      "borrower_id": "CIF-10020",
+      "category": "alteration_plausibility",
+      "note": "Declared income is about 10x observed monthly deposits.",
+      "expected_status": "flagged",
+      "checklist": {
+        "identity": "present",
+        "farm_tenure": "present",
+        "farmer_registration": "present",
+        "barangay_clearance": "present",
+        "income_evidence": "present",
+        "application_form": "present"
+      },
+      "gaps": [],
+      "unrecognised": [],
+      "flags": [
+        {
+          "check": "income_plausibility",
+          "kind": "tamper",
+          "clause": "POL-AGRI-3.3",
+          "subject": "06_loan_application.png",
+          "evidence": [
+            "06_loan_application.png#amounts.declared_monthly_income",
+            "DEP-10020-2026-05",
+            "DEP-10020-2026-06",
+            "DEP-10020-2026-07",
+            "DEP-10020-2026-08",
+            "DEP-10020-2026-09",
+            "DEP-10020-2026-10"
+          ],
+          "outcome": "needs_officer_verification"
+        }
+      ],
+      "gap_clauses": [],
+      "flag_clauses": [
+        "POL-AGRI-3.3"
+      ]
+    }
+  }
+}

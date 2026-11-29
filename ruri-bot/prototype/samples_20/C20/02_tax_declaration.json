@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Victor Soriano Tolentino",
+  "issue_date": "2022-01-03",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Bogo City, Cebu",
+  "amounts": {},
+  "tamper_indicators": []
+}

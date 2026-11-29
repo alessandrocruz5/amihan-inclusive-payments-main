@@ -1,0 +1,15 @@
+{
+  "doc_type": "buyer_receipt",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Ernesto Valdez Pascual",
+  "issue_date": "2026-10-04",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {
+    "receipt_total": 43630.0
+  },
+  "tamper_indicators": []
+}

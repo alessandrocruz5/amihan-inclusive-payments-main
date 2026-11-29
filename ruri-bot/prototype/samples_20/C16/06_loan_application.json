@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Arnel Cabrera Domingo",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Santa Rosa, Alaminos City, Pangasinan",
+  "birth_date": "1983-04-22",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 30000,
+    "declared_monthly_income": 15200
+  },
+  "tamper_indicators": []
+}

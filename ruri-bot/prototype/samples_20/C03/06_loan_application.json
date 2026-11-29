@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Liza Mae Ocampo",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Bagumbayan, Pila, Laguna",
+  "birth_date": "1991-06-25",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 25000,
+    "declared_monthly_income": 14000
+  },
+  "tamper_indicators": []
+}

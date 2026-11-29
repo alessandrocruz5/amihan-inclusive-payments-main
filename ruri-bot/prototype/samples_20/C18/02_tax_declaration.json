@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Nestor Aguinaldo Garcia",
+  "issue_date": "2025-04-04",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Bayombong, Nueva Vizcaya",
+  "amounts": {},
+  "tamper_indicators": []
+}

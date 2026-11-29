@@ -1,0 +1,13 @@
+{
+  "doc_type": "barangay_clearance",
+  "legible": false,
+  "legibility_note": "photo too blurry to read the name and date",
+  "name_on_document": null,
+  "issue_date": null,
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {},
+  "tamper_indicators": []
+}

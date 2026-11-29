@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Rowena Torres Aguilar",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Tagbac, Jordan, Guimaras",
+  "birth_date": "1986-05-03",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 30000,
+    "declared_monthly_income": 13200
+  },
+  "tamper_indicators": []
+}

@@ -1,0 +1,16 @@
+{
+  "doc_type": "gcash_statement",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Arnel Cabrera Domingo",
+  "issue_date": "2026-11-15",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {
+    "cash_in_total": 14400.0,
+    "cash_out_total": 11890.0
+  },
+  "tamper_indicators": []
+}

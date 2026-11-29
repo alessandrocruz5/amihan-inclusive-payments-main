@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Nestor Aguinaldo Garcia",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Magsaysay, Bayombong, Nueva Vizcaya",
+  "birth_date": "1985-02-11",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 30000,
+    "declared_monthly_income": 15400
+  },
+  "tamper_indicators": []
+}

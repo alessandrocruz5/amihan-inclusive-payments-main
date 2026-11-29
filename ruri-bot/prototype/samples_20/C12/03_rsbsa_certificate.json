@@ -1,0 +1,13 @@
+{
+  "doc_type": "rsbsa_certificate",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Rodrigo Perez Villanueva",
+  "issue_date": "2021-08-02",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {},
+  "tamper_indicators": []
+}

@@ -1,0 +1,71 @@
+{
+  "as_of": "2026-11-28",
+  "note": "Second uploads for incomplete cases. Each file replaces the earlier upload for the same checklist item.",
+  "cases": {
+    "C07": {
+      "files": [
+        "followups/C07/06_loan_application_v2.png"
+      ],
+      "fixes": [
+        "application_form"
+      ],
+      "expected_status_after": "ready_for_review"
+    },
+    "C10": {
+      "files": [
+        "followups/C10/05_gcash_statement_v2.png",
+        "followups/C10/06_loan_application_v2.png"
+      ],
+      "fixes": [
+        "income_evidence",
+        "application_form"
+      ],
+      "expected_status_after": "flagged"
+    },
+    "C12": {
+      "files": [
+        "followups/C12/04_barangay_clearance_v2.png"
+      ],
+      "fixes": [
+        "barangay_clearance"
+      ],
+      "expected_status_after": "ready_for_review"
+    },
+    "C14": {
+      "files": [
+        "followups/C14/06_loan_application_v2.png"
+      ],
+      "fixes": [
+        "application_form"
+      ],
+      "expected_status_after": "ready_for_review"
+    },
+    "C16": {
+      "files": [
+        "followups/C16/01_drivers_license_v2.png"
+      ],
+      "fixes": [
+        "identity"
+      ],
+      "expected_status_after": "ready_for_review"
+    },
+    "C17": {
+      "files": [
+        "followups/C17/04_barangay_clearance_v2.png"
+      ],
+      "fixes": [
+        "barangay_clearance"
+      ],
+      "expected_status_after": "ready_for_review"
+    },
+    "C18": {
+      "files": [
+        "followups/C18/05_gcash_statement_v2.png"
+      ],
+      "fixes": [
+        "income_evidence"
+      ],
+      "expected_status_after": "ready_for_review"
+    }
+  }
+}

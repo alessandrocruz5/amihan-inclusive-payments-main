@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Elena Ramos Santos",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Baybay, Carcar City, Cebu",
+  "birth_date": "1990-12-01",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 30000,
+    "declared_monthly_income": 15700
+  },
+  "tamper_indicators": []
+}

@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Teresita Cruz Navarro",
+  "issue_date": "2022-02-16",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Guimba, Nueva Ecija",
+  "amounts": {},
+  "tamper_indicators": []
+}

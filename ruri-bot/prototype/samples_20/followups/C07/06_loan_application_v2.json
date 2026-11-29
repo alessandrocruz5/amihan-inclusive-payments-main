@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Teresita Cruz Navarro",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Poblacion, Guimba, Nueva Ecija",
+  "birth_date": "1980-02-17",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 30000,
+    "declared_monthly_income": 15000
+  },
+  "tamper_indicators": []
+}

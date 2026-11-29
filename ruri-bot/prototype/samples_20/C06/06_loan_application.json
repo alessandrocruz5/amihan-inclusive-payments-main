@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Carlos Mendoza Reyes",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Andarayan, Cabagan, Isabela",
+  "birth_date": "1988-04-09",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 60000,
+    "declared_monthly_income": 25900
+  },
+  "tamper_indicators": []
+}

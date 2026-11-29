@@ -1,0 +1,16 @@
+{
+  "doc_type": "gcash_statement",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Liza Mae Ocampo",
+  "issue_date": "2026-11-20",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {
+    "cash_in_total": 14170.0,
+    "cash_out_total": 13020.0
+  },
+  "tamper_indicators": []
+}

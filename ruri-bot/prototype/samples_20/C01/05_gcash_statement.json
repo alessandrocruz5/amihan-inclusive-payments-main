@@ -1,0 +1,16 @@
+{
+  "doc_type": "gcash_statement",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Ana Lim Santos",
+  "issue_date": "2026-11-09",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {
+    "cash_in_total": 23380.0,
+    "cash_out_total": 16510.0
+  },
+  "tamper_indicators": []
+}

@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Danilo Flores Castillo",
+  "issue_date": "2021-09-23",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Tuguegarao City, Cagayan",
+  "amounts": {},
+  "tamper_indicators": []
+}

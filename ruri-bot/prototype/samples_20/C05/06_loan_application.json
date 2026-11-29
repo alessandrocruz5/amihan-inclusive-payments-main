@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Josefina Abad Ramos",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Tabucan, Cabatuan, Iloilo",
+  "birth_date": "1982-08-14",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 20000,
+    "declared_monthly_income": 11500
+  },
+  "tamper_indicators": []
+}

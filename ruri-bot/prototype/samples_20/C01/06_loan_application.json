@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Ana Lim Santos",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. San Roque, Talavera, Nueva Ecija",
+  "birth_date": "1984-03-12",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 40000,
+    "declared_monthly_income": 18500
+  },
+  "tamper_indicators": []
+}

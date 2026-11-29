@@ -1,0 +1,16 @@
+{
+  "doc_type": "loan_application",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Gloria Santiago Manalo",
+  "issue_date": "2026-11-25",
+  "expiry_date": null,
+  "address": "Brgy. Sampaloc, Tanay, Rizal",
+  "birth_date": "1993-09-21",
+  "farm_location": null,
+  "amounts": {
+    "requested_amount": 15000,
+    "declared_monthly_income": 11900
+  },
+  "tamper_indicators": []
+}

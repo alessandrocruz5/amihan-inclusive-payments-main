@@ -173,13 +173,28 @@ def default_reader() -> Reader:
     return "live" if os.environ.get("ANTHROPIC_API_KEY") else "offline"
 
 
+def _sample_sidecar(data: bytes) -> Optional[Path]:
+    """The recorded Reader output for a synthetic sample with exactly these bytes, if any."""
+    import hashlib
+
+    from case_engine import sample_sidecar_index  # lazy: case_engine imports this module
+    return sample_sidecar_index().get(hashlib.sha256(data).hexdigest())
+
+
 def read_document(path: Path, reader: Reader) -> ExtractedDocument:
+    """Sidecar first: bytes matching a synthetic sample are read from its recorded output, even
+    with a key set, so the sample Cases never depend on the model. `reader` on the result names
+    the Reader that actually read the file: "offline-sidecar" or "live:<model>"."""
     label = f"live:{MODEL}" if reader == "live" else "offline-sidecar"
     try:
         data = path.read_bytes()
         media = sniff(data)
+        side = _sample_sidecar(data) if media else None
         if media is None:
             ext = Extraction(**_unreadable("unsupported file type (use PNG, JPEG, WEBP, GIF or PDF)"))
+        elif side is not None:
+            label = "offline-sidecar"
+            ext = coerce(json.loads(side.read_text()))
         elif reader == "live":
             ext = coerce(read_live(data, media).model_dump())
         else:
@@ -542,6 +557,14 @@ def _extract_outputs(d: ExtractedDocument) -> dict:
             "tamper_indicators": len(d.tamper_indicators)}
 
 
+def _case_reader(docs: list[ExtractedDocument], reader: Reader) -> str:
+    """The Reader that read this file: live only when at least one document was read live."""
+    live = f"live:{MODEL}"
+    if not docs:
+        return live if reader == "live" else "offline-sidecar"
+    return live if any(d.reader == live for d in docs) else "offline-sidecar"
+
+
 def process_case(intake: CaseIntake, as_of: Optional[date] = None, reader: Optional[Reader] = None,
                  timeline: Optional[Timeline] = None, known: Optional[dict[str, ExtractedDocument]] = None,
                  reused: Optional[dict[str, dict]] = None) -> ProcessResult:
@@ -628,7 +651,7 @@ def process_case(intake: CaseIntake, as_of: Optional[date] = None, reader: Optio
     status = "incomplete" if gaps else ("flagged" if flags else "ready_for_review")
     result = ProcessResult(
         case_id=intake.case_id, applicant=intake.applicant, as_of=as_of,
-        reader=f"live:{MODEL}" if reader == "live" else "offline-sidecar",
+        reader=_case_reader(docs, reader),
         policy_version=rules.policy_version, policy_sha256=rules.policy_sha256, status=status,
         checklist=checklist, gaps=gaps, unrecognised=unrecognised, flags=tuple(flags),
         not_checked=tuple(not_checked),

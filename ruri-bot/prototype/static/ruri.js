@@ -8,8 +8,8 @@ function chips(list) { const s = el('span'); (list || []).forEach(c => s.appendC
 // with its own page before the app runs).
 const HTTP_TEXT = {
   413: 'These files are too large together (4 MB limit). Send fewer or smaller files.',
-  429: 'The live reading limit has been reached. Try again later, or use the sample documents.',
-  503: 'Live reading is not available right now. Try again later, or use the sample documents.',
+  429: 'The limit on live AI calls has been reached. Try again later, or use the sample documents.',
+  503: 'Live AI calls are not available right now. Try again later, or use the sample documents.',
 };
 function errorText(status, j) {
   const d = j && j.detail;

@@ -1,12 +1,9 @@
 """A Case survives a restart or a second server instance without its document bytes.
 
-Uploaded files are kept only in a temporary directory of the process that received them. A
-return Visit handled by another instance (simulated here: the upload directory is wiped and the
-in-process engine dropped) reuses each earlier document's stored extraction, verified by the
+Uploaded files are never kept beyond the request that brought them. A return Visit handled by
+another instance (simulated here: the in-process engine is dropped) reuses each earlier document's stored extraction, verified by the
 sha256 recorded when it was first read. If that extraction is missing, the document shows as
 needing re-upload instead of the Visit failing. Live reader stubbed; runs on every Case store."""
-import shutil
-
 import pytest
 
 import app
@@ -24,7 +21,7 @@ LIVE_READING = {"doc_type": "barangay_clearance", "legible": True, "legibility_n
 @pytest.fixture(params=["file", "memory", "postgres"])
 def new_instance(request, monkeypatch, tmp_path):
     """Starts the server on the chosen store; calling the returned function simulates another
-    instance taking over: this instance's temporary uploads are gone and its engine is dropped."""
+    instance taking over: its engine is dropped (uploads were never kept)."""
     if request.param == "file":
         monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path / "cases"))
         make = case_store.from_env
@@ -35,9 +32,7 @@ def new_instance(request, monkeypatch, tmp_path):
         shared = MemoryCaseStore()
         make = lambda: shared  # noqa: E731
 
-    def start(wipe_uploads_of=None):
-        if wipe_uploads_of and hasattr(app._engine, "inst"):
-            shutil.rmtree(app._engine.inst.store.upload_dir(wipe_uploads_of), ignore_errors=True)
+    def start():
         app._engine.inst = case_engine.CaseEngine(make())
 
     start()
@@ -85,7 +80,7 @@ def test_return_visit_on_another_instance_reuses_stored_extractions(client, new_
     cid, before = _open_with_fresh_upload(client)
     assert live_reads == ["image/png"]
 
-    new_instance(wipe_uploads_of=cid)
+    new_instance()
     tax_declaration = (app.SAMPLES_20 / "C01" / "02_tax_declaration.png").read_bytes()
     after = _upload(client, cid, "tax_declaration_again.png", tax_declaration)
 
@@ -102,7 +97,7 @@ def test_missing_extraction_without_bytes_asks_for_re_upload(client, new_instanc
                      if e["kind"] == "extraction" and "fresh_upload" in e["payload"]["file"])
     key = f"{fresh_ext['payload']['file_sha256']}_{fresh_ext['payload']['read_mode']}"
 
-    new_instance(wipe_uploads_of=cid)
+    new_instance()
     store = app._engine.inst.store
     store.save_extraction(cid, key, store.load_extraction(cid, key).replace("Test Person", "Someone Else"))
     tax_declaration = (app.SAMPLES_20 / "C01" / "02_tax_declaration.png").read_bytes()

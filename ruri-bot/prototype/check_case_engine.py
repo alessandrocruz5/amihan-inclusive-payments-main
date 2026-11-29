@@ -207,7 +207,7 @@ if st.status != "incomplete" or v2.superseded or not v2.message or "USA RA KA BI
 st = eng.submit_documents(st.case_id, [str(good)], upload_names=["IMG_2041.png"])
 stored = [f for f in st.files if "visit3_" in f]
 if st.status != "ready_for_review" or st.visits[-1].superseded != ("04_barangay_clearance.png",) or not stored \
-        or not Path(stored[0]).is_file() or store.upload_dir(st.case_id) not in Path(stored[0]).parents:
+        or Path(stored[0]).is_file():  # uploads are read, never kept: no bytes after the visit
     fail("multi/C12", f"visit 3: {st.status}, superseded {st.visits[-1].superseded}, stored {stored}")
 check_events("multi/C12", eng, st)
 multi.append(("C12", " -> ".join(v.status for v in st.visits), "unreadable upload kept the gap open"))

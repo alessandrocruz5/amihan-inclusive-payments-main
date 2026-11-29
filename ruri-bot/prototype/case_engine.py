@@ -1,4 +1,4 @@
-"""Case Engine: stateful loan-file cases with an append-only, hash-chained audit log.
+"""Case Engine: stateful loan-file cases, each with an append-only, hash-chained Case timeline.
 
 A case is a sequence of visits. Visit 1 is the first submission; each later visit adds or
 replaces documents. Each time something reaches the case (opened, documents, a chat reply) the
@@ -10,10 +10,13 @@ lookup, extraction, check, gap, flag, status change, borrower message and loan f
 time an officer opens the file. The case's state is rebuilt by replaying its events.
 
 Append-only and tamper-evident:
-  - one JSONL file per case, opened only in append mode; there is no update API, and no way to
-    delete single events: retention (purge_expired) only ever removes whole Cases past
-    CASE_RETENTION_DAYS, so every remaining timeline still verifies
-  - every live model call is a "model_call" event (tokens, estimated cost; see model_usage.py)
+  - the store only appends; there is no update API, and no way to delete single events:
+    retention (purge_expired) only ever removes whole Cases past CASE_RETENTION_DAYS, so every
+    remaining Case timeline still verifies
+  - every live model call is a "model_call" event (tokens, estimated cost; see model_usage.py), and
+    every live call the caps refuse is a "live_call_refused" event (actor system, no names or files)
+  - each Case records the policy and reader prompt versions it was opened with (policy_sha,
+    prompt_sha), in its case_opened event and in the store's Case summary
   - each event stores the hash of the previous event (a hash chain) and its own hash; a head file
     keeps the last seq and hash, so a truncated tail is detected too. verify() checks all of it.
   - events are frozen models when read back
@@ -42,18 +45,22 @@ the bank's cited answer (a "borrower_message"). Replies never change the loan fi
 only documents do. Anything the agent cannot answer from policy is marked for a loan officer.
 
 
-Storage: every timeline read and write goes through a CaseStore (case_store.py). The default is
-the file store under CASE_STORE_DIR, default ruri-bot/prototype/.case_store/ (git-ignored by its
+Storage: every Case timeline read and write goes through a CaseStore (case_store.py). The default
+is the file store under CASE_STORE_DIR, default ruri-bot/prototype/.case_store/ (git-ignored by its
 own .gitignore). With DATABASE_URL set, the Postgres store (pg_store.py, Neon in deployment) is
-used instead. Synthetic data only. The file store is not a production audit store.
+used instead; on Vercel there is no other. Uploaded document bytes are kept only while the request
+that brought them runs: later Visits reuse stored extractions. Synthetic data only. The file store
+is not a production store for Case timelines.
 """
 from __future__ import annotations
 
 import contextlib
 import hashlib
 import json
+import logging
 import re
 import shutil
+import tempfile
 import threading
 import uuid
 from datetime import date, datetime
@@ -75,6 +82,8 @@ import case_store
 from case_store import CaseStore
 from lookup import PH_TZ, Timeline
 
+log = logging.getLogger("case_engine")
+
 BASE = Path(__file__).parent
 SAMPLES_20 = BASE / "samples_20"
 GENESIS = case_store.GENESIS
@@ -82,8 +91,10 @@ GENESIS = case_store.GENESIS
 CASE_STATUSES = ("open", "incomplete", "flagged", "ready_for_review")  # agent statuses: no decision states, by design
 EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "check", "gap", "flag",
                "status_changed", "borrower_message", "loan_file_assembled", "officer_viewed", "officer_decision",
-               "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search", "model_call")
+               "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search", "model_call",
+               "live_call_refused")
 MODEL_CALL_KEYS = {"call", "model", *model_usage.TOKEN_FIELDS, "cost_usd"}  # tokens and estimated cost only
+REFUSAL_KEYS = {"call", "reason", "calls_needed", "detail"}  # which call, why, how many: no names or files
 PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
 PERSON_KINDS = {"officer_viewed": "officer", "officer_decision": "officer", "officer_search": "officer",
                 "borrower_reply": "borrower"}
@@ -146,6 +157,8 @@ class CaseState(_Strict):
     officer_views: tuple[dict, ...]
     events: int
     head_hash: str
+    policy_sha: Optional[str] = None        # policy version the Case was opened with
+    prompt_sha: Optional[str] = None        # reader prompt version the Case was opened with
     officer_decision: Literal["pending", "approved", "declined"] = "pending"  # set only by a person
     officer_actions: tuple[dict, ...] = ()  # every officer_decision event, oldest first
     open_request: Optional[dict] = None     # a "more info" request the borrower has not answered yet
@@ -278,6 +291,10 @@ class CaseEngine:
         if kind == "model_call" and (set(payload) != MODEL_CALL_KEYS or payload["call"] not in model_usage.CALLS
                                      or actor != model_usage.CALLS[payload["call"]][0]):
             raise DecisionGuardError(f"model_call payload must be {sorted(MODEL_CALL_KEYS)}, written by its step's actor")
+        if kind == "live_call_refused" and (set(payload) != REFUSAL_KEYS or actor != "system"
+                                            or payload["call"] not in model_usage.CALLS
+                                            or payload["reason"] not in model_usage.REFUSAL_REASONS.values()):
+            raise DecisionGuardError(f"live_call_refused payload must be {sorted(REFUSAL_KEYS)}, written by actor system")
         if kind == "officer_decision":
             # A person's decision and their own words: checked for shape, not for decision wording.
             if set(payload) != OFFICER_DECISION_KEYS:
@@ -317,8 +334,9 @@ class CaseEngine:
     def _metered(self, case_id: str, visit: int):
         """Every live model call made inside this block becomes a "model_call" event (tokens and
         estimated cost) on the Case timeline, also when the operation fails after the call: the
-        spend happened. Sidecar reads, reuses and templates make no call and add no event."""
-        with model_usage.meter() as calls:
+        spend happened. Every call the caps refused becomes a "live_call_refused" event. Sidecar
+        reads, reuses and templates make no call and add no event."""
+        with model_usage.meter() as m:
             failed = False
             try:
                 yield
@@ -326,13 +344,26 @@ class CaseEngine:
                 failed = True
                 raise
             finally:
-                for c in calls:
-                    actor, step = model_usage.CALLS[c["call"]]
+                writes = [(*model_usage.CALLS[c["call"]][::-1], "model_call", c) for c in m.calls]
+                writes += [("caps", "system", "live_call_refused", r) for r in m.refusals]
+                for step, actor, kind, payload in writes:
+                    source = f"{step}[live:{payload['model']}]" if kind == "model_call" else f"caps[{payload['call']}]"
                     try:
-                        self._append(case_id, visit, actor, "model_call", f"{step}[live:{c['model']}]", [], c)
+                        self._append(case_id, visit, actor, kind, source, [], payload)
                     except Exception:
                         if not failed:
                             raise  # a failed operation's own error is the one to report
+
+    def record_live_call_refusal(self, case_id: str, refusal: dict) -> None:
+        """A request refused before any work (its live calls did not fit the caps, or usage could
+        not be counted) on an existing Case: a "live_call_refused" event on its Case timeline.
+        Best effort: the refusal itself is what the person sees, even if this cannot be written."""
+        try:
+            st = self.get(case_id)
+            visit = st.visits[-1].visit if st.visits else 1
+            self._append(case_id, visit, "system", "live_call_refused", f"caps[{refusal['call']}]", [], refusal)
+        except Exception as e:
+            log.warning("could not record a refused live call: %s", type(e).__name__)
 
     def purge_expired(self, now: Optional[datetime] = None) -> list[str]:
         """Retention: delete Cases created more than CASE_RETENTION_DAYS ago (default 30; "off"
@@ -344,17 +375,21 @@ class CaseEngine:
             return []
         try:
             with self._lock:
-                return self.store.purge_created_before(cutoff)
-        except Exception:
+                purged = self.store.purge_created_before(cutoff)
+        except Exception as e:
+            log.warning("retention purge failed (%s); tried again on the next open", type(e).__name__)
             return []
+        if purged:
+            log.info("retention: purged %d Case(s) past CASE_RETENTION_DAYS", len(purged))  # counts only, no ids
+        return purged
 
     def verify(self, case_id: str) -> tuple[bool, list[str]]:
         """Recompute the hash chain and compare with the recorded chain head."""
         return case_store.verify_chain(self.store, case_id)
 
     # ----- extraction cache: lets the planner reuse a reading instead of reading a file again -----
-    # The full extraction lives in the store's extraction cache, outside the log; the extraction event stores
-    # its sha256, so a cached reading is only reused if it still matches what the log recorded.
+    # The full extraction lives in the store's extraction cache, outside the Case timeline; the extraction
+    # event stores its sha256, so a cached reading is only reused if it still matches what the timeline recorded.
     def _store_extraction(self, case_id: str, doc: process.ExtractedDocument, file_sha: str, reader: str) -> str:
         body = _canon({k: v for k, v in doc.model_dump(mode="json").items() if k != "file"})
         self.store.save_extraction(case_id, f"{file_sha}_{reader}", body)
@@ -511,16 +546,18 @@ class CaseEngine:
         as_of = date.fromisoformat(json.loads((SAMPLES_20 / "cases.json").read_text())["as_of"])
         case_id = f"{sample_case}-{uuid.uuid4().hex[:8]}"
         self.purge_expired()  # opportunistic retention: before the new Case exists, so it is never a candidate
+        versions = {"policy_sha": lookup.policy().sha256[:12], "prompt_sha": process.PROMPT_SHA}
         with self._lock, self._metered(case_id, 1):
             self.store.create(case_id, {"sample_case": sample_case, "applicant": intake.applicant,
                                         "borrower_id": intake.borrower_id, "application_id": intake.application_id,
-                                        "language": language, "reader": reader, "message_mode": message_mode})
+                                        "language": language, "reader": reader, "message_mode": message_mode,
+                                        **versions})
             self._append(case_id, 1, "system", "case_opened", "case_engine.open_case", [f"{intake.ref}.applicant"],
                          {"sample_case": sample_case, "applicant": intake.applicant, "borrower_id": intake.borrower_id,
                           "application_id": intake.application_id, "product": intake.product,
                           "preferred_language": intake.preferred_language, "language": language,
                           "reader": reader, "message_mode": message_mode, "as_of": as_of.isoformat(),
-                          "intake_ref": intake.ref})
+                          "intake_ref": intake.ref, **versions})
             self._append(case_id, 1, actor, "documents_submitted", f"{actor}.upload",
                          [Path(f).name for f in intake.files],
                          {"files": self._describe(intake.files), "superseded": []})
@@ -533,8 +570,10 @@ class CaseEngine:
 
     def submit_documents(self, case_id: str, paths: list[str], actor: str = "borrower",
                          upload_names: Optional[list[str]] = None) -> CaseState:
-        """A return visit. Files outside samples_20 are copied into the case store first (with the
-        synthetic sidecar when the bytes match a sample), so later visits can re-read them."""
+        """A return visit. Files outside samples_20 are named for this visit in a temporary
+        directory that is removed when the visit is done: document bytes are never kept. Each is
+        read once here (synthetic sample bytes from their sidecar); later visits reuse that stored
+        reading, matched by the sha256 recorded on the Case timeline."""
         if not paths:
             raise ValueError("no documents submitted")
         st = self.get(case_id)
@@ -543,23 +582,16 @@ class CaseEngine:
                                     "open a new case for a new application")
         visit = len(st.visits) + 1
         stored = []
-        fdir = self.store.upload_dir(case_id)
-        index = sample_sidecar_index()
-        with self._lock, self._metered(case_id, visit):
+        with self._lock, tempfile.TemporaryDirectory(prefix="ruribot_visit_") as tmp, self._metered(case_id, visit):
             for i, p in enumerate(paths, start=1):
                 p = Path(p)
                 if SAMPLES_20.resolve() in p.resolve().parents:
                     stored.append(str(p))
                     continue
-                fdir.mkdir(parents=True, exist_ok=True)
                 name = (upload_names[i - 1] if upload_names else p.name)
                 stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(name).stem)[:60] or "file"
-                dest = fdir / f"visit{visit}_{i:02d}_{stem}{Path(name).suffix[:8] or '.bin'}"
-                data = p.read_bytes()
-                dest.write_bytes(data)
-                side = index.get(hashlib.sha256(data).hexdigest())
-                if side and st.reader == "offline":
-                    shutil.copyfile(side, dest.with_suffix(".json"))
+                dest = Path(tmp) / f"visit{visit}_{i:02d}_{stem}{Path(name).suffix[:8] or '.bin'}"
+                shutil.copyfile(p, dest)
                 stored.append(str(dest))
             intake = self._intake(st)
             prior_types = self._last_doc_types(case_id)  # doc type of each current file, from extraction events
@@ -631,7 +663,7 @@ class CaseEngine:
                     raise CaseConflictError("more information was already requested; wait for the borrower's documents")
                 if not items:
                     raise ValueError("choose at least one checklist item to request from the borrower")
-                # composed before anything is written, so a bad item leaves the log untouched
+                # composed before anything is written, so a bad item leaves the Case timeline untouched
                 message = solution.compose_officer_request(self._intake(st), items, case_id=last.loan_file["case_id"],
                                                            language=st.language, mode=st.message_mode)
             elif items:
@@ -685,7 +717,7 @@ class CaseEngine:
             intake = self._intake(st)
             prior = [planner.Need(**n) for n in st.open_needs] if st.plans else planner.initial_needs()
             plan = planner.plan_reply(len(st.plans) + 1, reply_id, prior)
-            # read and answer before anything is written, so a bad reply leaves the log untouched
+            # read and answer before anything is written, so a bad reply leaves the Case timeline untouched
             reading = replies.interpret(reply_id, text, outstanding, on_file, closed=closed,
                                         mode=st.message_mode, live=live)
             language = st.language or solution.borrower_language(None, intake)
@@ -789,13 +821,14 @@ class CaseEngine:
                          message_mode=o["message_mode"], as_of=date.fromisoformat(o["as_of"]), status=status,
                          status_history=tuple(history), files=tuple(files), visits=tuple(done),
                          officer_views=tuple(views), events=len(evs), head_hash=evs[-1].hash,
+                         policy_sha=o.get("policy_sha"), prompt_sha=o.get("prompt_sha"),
                          officer_decision=decision, officer_actions=tuple(actions), open_request=open_request,
                          replies=tuple(reply_log), replies_for_officer=len(pending),
                          pending_questions=tuple(pending), plans=tuple(plans), open_needs=tuple(open_needs),
                          loop=_loop_metrics(plans, open_needs))
 
     def metrics(self, case_id: str) -> metrics_mod.CaseMetrics:
-        """Per-case metrics, replayed from the audit log (see metrics.py)."""
+        """Per-case metrics, replayed from the Case timeline (see metrics.py)."""
         return metrics_mod.case_metrics(case_id, [e.model_dump() for e in self.events(case_id)])
 
     def all_metrics(self) -> list[metrics_mod.CaseMetrics]:
@@ -804,7 +837,7 @@ class CaseEngine:
             try:
                 out.append(self.metrics(c["case_id"]))
             except Exception:
-                continue  # an unreadable log is reported by verify(), not counted here
+                continue  # an unreadable Case timeline is reported by verify(), not counted here
         return out
 
     def markdown(self, case_id: str, visit: Optional[int] = None) -> str:

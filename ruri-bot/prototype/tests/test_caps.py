@@ -140,7 +140,8 @@ def test_reads_that_do_not_fit_the_hourly_cap_are_refused_before_any_work(client
     assert r.status_code == 429
     assert "per hour" in r.json()["detail"]
     assert calls["read"] == 0 and calls["total"]() == used
-    assert _events(client, cid) == before  # nothing was written
+    after = _events(client, cid)  # nothing was written but the refusal itself
+    assert after[:-1] == before and after[-1]["kind"] == "live_call_refused"
 
     r = _upload(client, cid, FRESH[:2 - used])
     assert r.status_code == 200, r.text

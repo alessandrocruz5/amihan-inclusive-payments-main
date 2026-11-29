@@ -1,10 +1,13 @@
-"""Live model calls: the one place that knows a model call happened, what it used and what it cost.
+"""Live model calls: the one place that makes a model call count, records what it used and what it cost.
 
-Every live Claude call (process.read_live, solution.claude_rewrite, replies.claude_read) reports
-its response here with record(). Inside a meter() block (the Case engine opens one for each
-operation on a Case) the calls are collected, and the engine writes one "model_call" event per
-call to the Case timeline: tokens and estimated cost. Sidecar reads, reused extractions, template
-messages and keyword readings make no model call and cost nothing.
+Every live Claude call (app.read_live for v1, process.read_live, solution.claude_rewrite,
+replies.claude_read) goes through live_call(): it reserves the call under the caps (caps.take),
+makes it, and records its usage (record). A call the caps refuse is not made and is noted as a
+refusal. Inside a meter() block (the Case engine opens one for each operation on a Case, the
+stateless /v2/cases routes one per request) the calls and refusals are collected, so each lands on
+its Case timeline: a "model_call" event (tokens and estimated cost) or a "live_call_refused" event.
+Sidecar reads, reused extractions, template messages and keyword readings make no model call and
+cost nothing.
 
 Prices: PRICES below, USD per million tokens, Anthropic first-party API rates (Claude API skill
 table cached 2026-11-03). Override or add models without a code change with MODEL_PRICES_JSON, e.g.
@@ -17,7 +20,12 @@ import contextlib
 import contextvars
 import json
 import os
-from typing import Any, Iterator, Optional
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterator, Optional, TypeVar
+
+import caps
+
+T = TypeVar("T")
 
 # ---------- PRICES: USD per million tokens (edit here, or override with MODEL_PRICES_JSON) ----------
 # cache_write is the 5-minute TTL rate (1.25x input). Haiku 5.5's rates are for prompts of up to
@@ -33,7 +41,8 @@ PRICES_ENV = "MODEL_PRICES_JSON"
 
 TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 # call name -> (actor that writes its model_call event, the step that made the call)
-CALLS = {"read_document": ("process", "process.read_live"),
+CALLS = {"read_document_v1": ("process", "app.read_live"),
+         "read_document": ("process", "process.read_live"),
          "rewrite_borrower_message": ("solution", "solution.claude_rewrite"),
          "interpret_reply": ("process", "replies.claude_read")}
 
@@ -73,18 +82,58 @@ def estimate_cost_usd(model: str, tokens: dict[str, int]) -> Optional[float]:
 
 # ---------- recording ----------
 
-_sink: contextvars.ContextVar[Optional[list]] = contextvars.ContextVar("model_usage_sink", default=None)
+REFUSAL_REASONS = {caps.CapExceeded: "cap_exceeded", caps.CapsUnavailable: "caps_unavailable"}
+
+
+@dataclass
+class Meter:
+    calls: list[dict] = field(default_factory=list)      # usage records, one per call made
+    refusals: list[dict] = field(default_factory=list)   # calls the caps refused (not made)
+    listener: Optional[Callable[[str, dict], None]] = None  # ("model_call" | "live_call_refused", record)
+
+    def add(self, kind: str, rec: dict) -> None:
+        (self.calls if kind == "model_call" else self.refusals).append(rec)
+        if self.listener is not None:
+            self.listener(kind, rec)
+
+
+_sink: contextvars.ContextVar[Optional[Meter]] = contextvars.ContextVar("model_usage_sink", default=None)
 
 
 @contextlib.contextmanager
-def meter() -> Iterator[list[dict]]:
-    """Collect the live calls made inside this block (this thread / task only)."""
-    calls: list[dict] = []
-    token = _sink.set(calls)
+def meter(listener: Optional[Callable[[str, dict], None]] = None) -> Iterator[Meter]:
+    """Collect the live calls made (and refused) inside this block: this request's context, and
+    worker threads started with a copy of it. `listener(kind, record)` also sees each as it happens."""
+    m = Meter(listener=listener)
+    token = _sink.set(m)
     try:
-        yield calls
+        yield m
     finally:
         _sink.reset(token)
+
+
+def refusal(call: str, exc: Exception, calls_needed: int = 1) -> dict:
+    """A refused live call as recorded on a Case timeline: no names, files or document content."""
+    reason = next((r for cls, r in REFUSAL_REASONS.items() if isinstance(exc, cls)), "caps_unavailable")
+    return {"call": call, "reason": reason, "calls_needed": calls_needed, "detail": str(exc)[:300]}
+
+
+def live_call(call: str, model: str, make: Callable[[], T]) -> T:
+    """The one way to make a live model call: reserve it under the caps, make it, record its usage.
+    If the caps refuse it (CapExceeded / CapsUnavailable) no call is made, the refusal is noted for
+    the enclosing meter() and the error is raised for the caller to fall back."""
+    if call not in CALLS:
+        raise ValueError(f"unknown model call {call!r}")
+    try:
+        caps.take()
+    except (caps.CapExceeded, caps.CapsUnavailable) as e:
+        sink = _sink.get()
+        if sink is not None:
+            sink.add("live_call_refused", refusal(call, e))
+        raise
+    resp = make()
+    record(call, model, resp)  # billed even when the model then declines or the output is unusable
+    return resp
 
 
 def record(call: str, model: str, resp: Any) -> dict:
@@ -102,5 +151,5 @@ def record(call: str, model: str, resp: Any) -> dict:
     rec = {"call": call, "model": model, **tokens, "cost_usd": estimate_cost_usd(model, tokens)}
     sink = _sink.get()
     if sink is not None:
-        sink.append(rec)
+        sink.add("model_call", rec)
     return rec

@@ -10,7 +10,10 @@ lookup, extraction, check, gap, flag, status change, borrower message and loan f
 time an officer opens the file. The case's state is rebuilt by replaying its events.
 
 Append-only and tamper-evident:
-  - one JSONL file per case, opened only in append mode; there is no update or delete API
+  - one JSONL file per case, opened only in append mode; there is no update API, and no way to
+    delete single events: retention (purge_expired) only ever removes whole Cases past
+    CASE_RETENTION_DAYS, so every remaining timeline still verifies
+  - every live model call is a "model_call" event (tokens, estimated cost; see model_usage.py)
   - each event stores the hash of the previous event (a hash chain) and its own hash; a head file
     keeps the last seq and hash, so a truncated tail is detected too. verify() checks all of it.
   - events are frozen models when read back
@@ -46,6 +49,7 @@ used instead. Synthetic data only. The file store is not a production audit stor
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -62,6 +66,7 @@ import time
 
 import lookup
 import metrics as metrics_mod
+import model_usage
 import planner
 import process
 import replies
@@ -77,7 +82,8 @@ GENESIS = case_store.GENESIS
 CASE_STATUSES = ("open", "incomplete", "flagged", "ready_for_review")  # agent statuses: no decision states, by design
 EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "check", "gap", "flag",
                "status_changed", "borrower_message", "loan_file_assembled", "officer_viewed", "officer_decision",
-               "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search")
+               "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search", "model_call")
+MODEL_CALL_KEYS = {"call", "model", *model_usage.TOKEN_FIELDS, "cost_usd"}  # tokens and estimated cost only
 PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
 PERSON_KINDS = {"officer_viewed": "officer", "officer_decision": "officer", "officer_search": "officer",
                 "borrower_reply": "borrower"}
@@ -269,6 +275,9 @@ class CaseEngine:
                     or not 0 < len(payload["text"]) <= replies.MAX_REPLY:
                 raise DecisionGuardError(f"borrower_reply payload must be {sorted(BORROWER_REPLY_KEYS)}, text 1-{replies.MAX_REPLY} chars")
             return
+        if kind == "model_call" and (set(payload) != MODEL_CALL_KEYS or payload["call"] not in model_usage.CALLS
+                                     or actor != model_usage.CALLS[payload["call"]][0]):
+            raise DecisionGuardError(f"model_call payload must be {sorted(MODEL_CALL_KEYS)}, written by its step's actor")
         if kind == "officer_decision":
             # A person's decision and their own words: checked for shape, not for decision wording.
             if set(payload) != OFFICER_DECISION_KEYS:
@@ -303,6 +312,41 @@ class CaseEngine:
             except case_store.StaleHeadError as e:
                 raise CaseConflictError(f"case {case_id} changed while this step ran; try again") from e
             return ev
+
+    @contextlib.contextmanager
+    def _metered(self, case_id: str, visit: int):
+        """Every live model call made inside this block becomes a "model_call" event (tokens and
+        estimated cost) on the Case timeline, also when the operation fails after the call: the
+        spend happened. Sidecar reads, reuses and templates make no call and add no event."""
+        with model_usage.meter() as calls:
+            failed = False
+            try:
+                yield
+            except BaseException:
+                failed = True
+                raise
+            finally:
+                for c in calls:
+                    actor, step = model_usage.CALLS[c["call"]]
+                    try:
+                        self._append(case_id, visit, actor, "model_call", f"{step}[live:{c['model']}]", [], c)
+                    except Exception:
+                        if not failed:
+                            raise  # a failed operation's own error is the one to report
+
+    def purge_expired(self, now: Optional[datetime] = None) -> list[str]:
+        """Retention: delete Cases created more than CASE_RETENTION_DAYS ago (default 30; "off"
+        keeps everything), with their events and extractions. Runs on every open_case, on any
+        store; whole Cases go, so every remaining timeline still verifies. A failed purge never
+        blocks the request: it is tried again on the next open."""
+        cutoff = case_store.retention_cutoff(now)
+        if cutoff is None:
+            return []
+        try:
+            with self._lock:
+                return self.store.purge_created_before(cutoff)
+        except Exception:
+            return []
 
     def verify(self, case_id: str) -> tuple[bool, list[str]]:
         """Recompute the hash chain and compare with the recorded chain head."""
@@ -466,7 +510,8 @@ class CaseEngine:
             raise ValueError(f"unsupported language {language!r}")
         as_of = date.fromisoformat(json.loads((SAMPLES_20 / "cases.json").read_text())["as_of"])
         case_id = f"{sample_case}-{uuid.uuid4().hex[:8]}"
-        with self._lock:
+        self.purge_expired()  # opportunistic retention: before the new Case exists, so it is never a candidate
+        with self._lock, self._metered(case_id, 1):
             self.store.create(case_id, {"sample_case": sample_case, "applicant": intake.applicant,
                                         "borrower_id": intake.borrower_id, "application_id": intake.application_id,
                                         "language": language, "reader": reader, "message_mode": message_mode})
@@ -500,7 +545,7 @@ class CaseEngine:
         stored = []
         fdir = self.store.upload_dir(case_id)
         index = sample_sidecar_index()
-        with self._lock:
+        with self._lock, self._metered(case_id, visit):
             for i, p in enumerate(paths, start=1):
                 p = Path(p)
                 if SAMPLES_20.resolve() in p.resolve().parents:
@@ -563,11 +608,12 @@ class CaseEngine:
         if len(reason) > 1000:
             raise ValueError("reason is limited to 1000 characters")
         items = list(dict.fromkeys(i.strip() for i in (items or []) if i and i.strip()))
-        with self._lock:
+        with self._lock, contextlib.ExitStack() as metered:
             st = self.get(case_id)
             if st.officer_decision != "pending":
                 raise CaseConflictError(f"case {case_id} is already closed ({st.officer_decision})")
             last = st.visits[-1]
+            metered.enter_context(self._metered(case_id, last.visit))
             if loan_file_sha256 != last.loan_file_sha256:
                 raise CaseConflictError(f"the loan file changed since it was opened (now visit {last.visit}); "
                                         "reload it and review the latest version")
@@ -628,10 +674,11 @@ class CaseEngine:
         if channel not in ("chat", "sms"):
             raise ValueError("channel must be chat or sms")
         text = (text or "").strip()
-        with self._lock:
+        with self._lock, contextlib.ExitStack() as metered:
             t0 = time.perf_counter()
             st = self.get(case_id)
             last = st.visits[-1]
+            metered.enter_context(self._metered(case_id, last.visit))
             closed = st.officer_decision != "pending"
             outstanding, on_file = self.outstanding(st)
             reply_id = f"R{len(st.replies) + 1}"

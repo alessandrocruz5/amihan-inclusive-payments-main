@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict  # noqa: E402
 
 import caps
 import lookup
+import model_usage
 from app import DOC_TYPES, MODEL, names_match, norm_tokens, sniff, to_block
 from lookup import PH_TZ, Timeline
 
@@ -167,6 +168,7 @@ def read_live(data: bytes, media: str) -> Extraction:
         model=MODEL, max_tokens=16000, output_format=Extraction,
         messages=[{"role": "user", "content": [to_block(data, media), {"type": "text", "text": LIVE_PROMPT}]}],
     )
+    model_usage.record("read_document", MODEL, resp)  # billed even when the model declines
     if resp.stop_reason == "refusal":
         raise ReaderDeclined("model declined to read this document")
     if resp.parsed_output is None:

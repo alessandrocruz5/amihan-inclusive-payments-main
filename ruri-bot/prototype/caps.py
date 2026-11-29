@@ -10,13 +10,15 @@ Two caps, both rolling windows over the `usage` table:
 A client is a salted hash (IP_HASH_SALT) of the platform-supplied IP. No raw IP is stored.
 
 Reserve before the call, so a cap that is hit means no call is made:
-- An upload request reserves all its live document reads up front (`budget(prepaid=n)`). If they do
-  not fit, the request fails with 429 before any work. Unused reads are given back afterwards.
-- Every live function (process.read_live, solution.claude_rewrite, replies.claude_read and the v1
-  app.read_live) calls `take()` right before its model call; model_usage.record() follows the call.
-  `take()` uses a prepaid read if the request has one, else reserves one call. If none is left it
-  raises, no call is made, and the caller falls back (template message, keyword reading, or a
-  document marked unreadable for the officer).
+- An upload request reserves all its live document reads up front (`budget(reserve_up_front=n)`).
+  If they do not fit, the request fails with 429 before any work. Unused reads are given back.
+- Every live call goes through model_usage.live_call(), which calls `take()` right before the model
+  call and model_usage.record() after it. `take()` uses a call reserved up front if the request has
+  one left, else reserves one call. If none is left it raises, no call is made, and the caller falls
+  back (template message, keyword reading, or a document marked "not read" for the officer).
+- Fail closed only when a live call is about to happen: a request that makes no live call (a sample
+  Case, viewing, an officer's own decision) never needs the counter, so it never fails because
+  usage cannot be counted.
 
 Counter: Postgres (`usage`, migrations/0002_usage.sql) whenever DATABASE_URL is set; each
 reservation runs in one transaction under an advisory lock, so concurrent requests cannot both take
@@ -75,10 +77,10 @@ def limits() -> tuple[int, int]:
 def _check(day_used: int, hour_used: int, n: int) -> None:
     daily, hourly = limits()
     if day_used + n > daily:
-        raise CapExceeded(f"The demo's limit of {daily} live reads in 24 hours has been reached "
+        raise CapExceeded(f"The demo's limit of {daily} live AI calls in 24 hours has been reached "
                           f"({day_used} used). Try again later, or use the sample documents.")
     if hour_used + n > hourly:
-        raise CapExceeded(f"This connection's limit of {hourly} live reads per hour has been reached "
+        raise CapExceeded(f"This connection's limit of {hourly} live AI calls per hour has been reached "
                           f"({hour_used} used, {n} needed). Try again later, or upload fewer documents.")
 
 
@@ -129,7 +131,7 @@ class PostgresCounter:
                                  (client, n)).fetchone()[0]
         except psycopg.Error as e:
             log.warning("usage counter failed: %s", type(e).__name__)
-            raise CapsUnavailable("Live reading is off: the server cannot count usage right now.") from e
+            raise CapsUnavailable("Live AI calls are off: the server cannot count usage right now.") from e
 
     def settle(self, rid: int, used: int) -> None:
         try:
@@ -154,7 +156,7 @@ def counter():
     if url:
         return PostgresCounter(url)
     if on_vercel():
-        raise CapsUnavailable("Live reading is off: no usage database is configured (DATABASE_URL).")
+        raise CapsUnavailable("Live AI calls are off: no usage database is configured (DATABASE_URL).")
     return _memory
 
 
@@ -162,7 +164,7 @@ def client_hash(ip: Optional[str]) -> str:
     salt = os.environ.get("IP_HASH_SALT")
     if not salt:
         if on_vercel():
-            raise CapsUnavailable("Live reading is off: usage cannot be counted per client (IP_HASH_SALT unset).")
+            raise CapsUnavailable("Live AI calls are off: usage cannot be counted per client (IP_HASH_SALT unset).")
         salt = _local_salt  # local: per process, so a hash is still never a raw IP
     return hmac.new(salt.encode(), (ip or "unknown").encode(), hashlib.sha256).hexdigest()[:32]
 
@@ -182,45 +184,57 @@ def platform_ip(headers, peer: Optional[str]) -> Optional[str]:
 
 @dataclass
 class Budget:
-    client: str
-    counter: object
-    prepaid: int = 0
+    """One request's view of the caps. The counter and client hash are resolved only when a live
+    call is about to be reserved, so a request that makes none never touches them."""
+    ip: Optional[str]
+    reserved_left: int = 0          # calls reserved up front and not used yet
+    client: Optional[str] = None
+    counter: object = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def resolve(self) -> None:
+        if self.counter is None:
+            ctr = counter()             # CapsUnavailable on Vercel without a database
+            self.client = client_hash(self.ip)  # CapsUnavailable on Vercel without a salt
+            self.counter = ctr
 
 
 _budget: contextvars.ContextVar[Optional[Budget]] = contextvars.ContextVar("caps_budget", default=None)
 
 
 @contextmanager
-def budget(ip: Optional[str], prepaid: int = 0):
-    """Wrap one request that may make live calls. In live mode: resolve the counter and client
-    (CapsUnavailable on Vercel without them) and reserve `prepaid` calls up front (CapExceeded or
-    CapsUnavailable before any work). Calls not used are given back at the end."""
+def budget(ip: Optional[str], reserve_up_front: int = 0):
+    """Wrap one request that may make live calls. In live mode with `reserve_up_front` > 0, reserve
+    that many calls before any work (CapExceeded or CapsUnavailable). Calls not used are given back
+    at the end. With nothing reserved up front, nothing is checked until a call is about to happen."""
     if not live():
         yield
         return
-    ctr = counter()
-    b = Budget(client=client_hash(ip), counter=ctr)
-    rid = ctr.reserve(b.client, prepaid) if prepaid > 0 else None
-    b.prepaid = prepaid
+    b = Budget(ip=ip)
+    rid = None
+    if reserve_up_front > 0:
+        b.resolve()
+        rid = b.counter.reserve(b.client, reserve_up_front)
+        b.reserved_left = reserve_up_front
     token = _budget.set(b)
     try:
         yield
     finally:
         _budget.reset(token)
-        if rid is not None and b.prepaid:
-            ctr.settle(rid, prepaid - b.prepaid)
+        if rid is not None and b.reserved_left:
+            b.counter.settle(rid, reserve_up_front - b.reserved_left)
 
 
 def take() -> None:
-    """Call immediately before one live model call. Raises CapExceeded / CapsUnavailable, in which
-    case the caller must not make the call."""
+    """Call immediately before one live model call (model_usage.live_call does). Raises
+    CapExceeded / CapsUnavailable, in which case the caller must not make the call."""
     b = _budget.get()
     if b is None:  # outside a request (scripts): still counted, under one shared client
         counter().reserve(client_hash("no-request"), 1)
         return
     with b.lock:
-        if b.prepaid > 0:
-            b.prepaid -= 1
+        if b.reserved_left > 0:
+            b.reserved_left -= 1
             return
+        b.resolve()
     b.counter.reserve(b.client, 1)

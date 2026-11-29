@@ -6,7 +6,7 @@ hash exactly as the Case engine wrote them; an append runs in one transaction th
 Case's row in `cases` (the chain head), so two concurrent appends to one Case cannot both succeed.
 
 No document bytes are stored. Extractions (JSON text) live in `case_extractions`; uploaded files
-are copied only into a temporary directory of this process (upload_dir).
+live only for the request that brought them.
 
 Migrations: ordered SQL files in migrations/ (NNNN_name.sql), each applied once and recorded in
 schema_migrations. Run them with `python pg_store.py migrate` (uses DATABASE_URL).
@@ -14,9 +14,7 @@ schema_migrations. Run them with `python pg_store.py migrate` (uses DATABASE_URL
 from __future__ import annotations
 
 import re
-import shutil
 import sys
-import tempfile
 import threading
 import uuid
 from pathlib import Path
@@ -25,13 +23,11 @@ from typing import Any, Mapping, Optional
 import psycopg
 from psycopg import conninfo, errors, sql
 
-from case_store import CASE_ID_RE, CaseExistsError, Head, StaleHeadError, canon
+from case_store import CASE_ID_RE, META_FIELDS, CaseExistsError, Head, StaleHeadError, canon, meta_values
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 EVENT_FIELDS = ("seq", "at", "case_id", "visit", "actor", "kind", "source", "citations", "payload",
                 "prev_hash", "hash")
-META_FIELDS = ("sample_case", "applicant", "borrower_id", "application_id", "language", "reader",
-               "message_mode", "policy_sha", "prompt_sha")
 # Advisory lock keys used by this app (pg_advisory_xact_lock). Keep them distinct.
 MIGRATE_LOCK = 0x52555249_0001  # "RURI" 0001
 
@@ -99,8 +95,6 @@ class PostgresCaseStore:
     def __init__(self, url: str):
         self.url = url
         self._local = threading.local()
-        self._uploads: Optional[Path] = None
-        self._uploads_lock = threading.Lock()
 
     def _conn(self) -> psycopg.Connection:
         c = getattr(self._local, "conn", None)
@@ -123,12 +117,20 @@ class PostgresCaseStore:
 
     def create(self, case_id: str, meta: Mapping[str, Any]) -> None:
         self._check_id(case_id)
-        vals = [None if meta.get(k) is None else str(meta.get(k)) for k in META_FIELDS]
+        vals = list(meta_values(meta).values())
         cur = self._conn().execute(
             f"INSERT INTO cases (case_id, {', '.join(META_FIELDS)}) VALUES (%s{', %s' * len(META_FIELDS)}) "
             "ON CONFLICT (case_id) DO NOTHING", (case_id, *vals))
         if cur.rowcount == 0:
             raise CaseExistsError(f"case {case_id!r} exists")
+
+    def meta(self, case_id: str) -> dict:
+        self._check_id(case_id)
+        row = self._conn().execute(f"SELECT {', '.join(META_FIELDS)} FROM cases WHERE case_id = %s",
+                                   (case_id,)).fetchone()
+        if row is None:
+            raise KeyError(f"unknown case {case_id!r}")
+        return dict(zip(META_FIELDS, row))
 
     def exists(self, case_id: str) -> bool:
         try:
@@ -206,18 +208,7 @@ class PostgresCaseStore:
                 c.execute("DELETE FROM case_extractions WHERE case_id = ANY(%s)", (ids,))
                 c.execute("DELETE FROM case_events WHERE case_id = ANY(%s)", (ids,))
                 c.execute("DELETE FROM cases WHERE case_id = ANY(%s)", (ids,))
-        if self._uploads is not None:
-            for cid in ids:
-                shutil.rmtree(self._uploads / cid, ignore_errors=True)
         return ids
-
-    def upload_dir(self, case_id: str) -> Path:
-        """A per-process temporary directory: uploads are never stored in the database."""
-        self._check_id(case_id)
-        with self._uploads_lock:
-            if self._uploads is None:
-                self._uploads = Path(tempfile.mkdtemp(prefix="ruribot_uploads_"))
-        return self._uploads / case_id
 
 
 if __name__ == "__main__":

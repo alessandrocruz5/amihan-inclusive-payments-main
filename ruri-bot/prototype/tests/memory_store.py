@@ -1,12 +1,10 @@
 """An in-memory CaseStore for tests: proves the contract suite and the Case engine depend only on
 the CaseStore interface, not on files."""
 import copy
-import tempfile
 import threading
 from datetime import datetime, timezone
-from pathlib import Path
 
-from case_store import CASE_ID_RE, GENESIS, CaseExistsError, Head, StaleHeadError
+from case_store import CASE_ID_RE, GENESIS, CaseExistsError, Head, StaleHeadError, meta_values
 
 
 class MemoryCaseStore:
@@ -15,7 +13,7 @@ class MemoryCaseStore:
         self.heads: dict[str, Head] = {}
         self.extractions: dict[tuple[str, str], str] = {}
         self.created: dict[str, datetime] = {}
-        self._uploads = Path(tempfile.mkdtemp(prefix="ruribot_mem_uploads_"))
+        self.metas: dict[str, dict] = {}
         self._lock = threading.Lock()
 
     def _known(self, case_id):
@@ -29,12 +27,17 @@ class MemoryCaseStore:
             raise CaseExistsError(case_id)
         self.rows[case_id], self.heads[case_id] = [], Head(0, GENESIS)
         self.created[case_id] = datetime.now(timezone.utc)
+        self.metas[case_id] = meta_values(meta)
+
+    def meta(self, case_id):
+        self._known(case_id)
+        return dict(self.metas[case_id])
 
     def purge_created_before(self, cutoff):
         with self._lock:
             gone = sorted(c for c, at in self.created.items() if at < cutoff)
             for c in gone:
-                del self.rows[c], self.heads[c], self.created[c]
+                del self.rows[c], self.heads[c], self.created[c], self.metas[c]
                 for k in [k for k in self.extractions if k[0] == c]:
                     del self.extractions[k]
             return gone
@@ -67,6 +70,3 @@ class MemoryCaseStore:
 
     def load_extraction(self, case_id, key):
         return self.extractions.get((case_id, key))
-
-    def upload_dir(self, case_id):
-        return self._uploads / case_id

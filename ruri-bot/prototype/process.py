@@ -19,6 +19,7 @@ Readers:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -89,6 +90,8 @@ def _unreadable(note: str) -> dict:
             "farm_location": None, "amounts": dict(NO_AMOUNTS), "tamper_indicators": []}
 
 
+CAPPED_NOTE = ("not read: the demo's limit on live AI calls was reached or usage could not be counted; "
+               "the document itself was not checked, upload it again later")
 UPLOAD_GONE_NOTE = "earlier upload is no longer stored and its reading could not be reused: please upload it again"
 
 
@@ -157,19 +160,22 @@ Fill every field of the schema:
 Use null for anything you cannot read. Never guess."""
 
 
+# The reader prompt version each Case records (spec user story 48), next to its policy version.
+PROMPT_SHA = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()[:12]
+
+
 class ReaderDeclined(Exception):
     pass
 
 
 def read_live(data: bytes, media: str) -> Extraction:
     import anthropic  # lazy: offline mode needs no SDK credentials
-    caps.take()  # reserve first: no room under the caps means no call (read_document marks it unreadable)
-    client = anthropic.Anthropic(timeout=25.0, max_retries=1)
-    resp = client.messages.parse(
-        model=MODEL, max_tokens=16000, output_format=Extraction,
-        messages=[{"role": "user", "content": [to_block(data, media), {"type": "text", "text": LIVE_PROMPT}]}],
-    )
-    model_usage.record("read_document", MODEL, resp)  # billed even when the model declines
+    block = to_block(data, media)
+    # capped and recorded in one place; over the caps no call is made (read_document notes it)
+    resp = model_usage.live_call("read_document", MODEL, lambda: anthropic.Anthropic(timeout=25.0, max_retries=1)
+                                 .messages.parse(model=MODEL, max_tokens=16000, output_format=Extraction,
+                                                 messages=[{"role": "user", "content": [
+                                                     block, {"type": "text", "text": LIVE_PROMPT}]}]))
     if resp.stop_reason == "refusal":
         raise ReaderDeclined("model declined to read this document")
     if resp.parsed_output is None:
@@ -214,6 +220,8 @@ def read_document(path: Path, reader: Reader) -> ExtractedDocument:
             ext = coerce(read_live(data, media).model_dump())
         else:
             ext = read_offline(path)
+    except (caps.CapExceeded, caps.CapsUnavailable):  # not a document problem: the read never happened
+        ext = Extraction(**_unreadable(CAPPED_NOTE))
     except Exception as e:  # one bad file must not sink the case
         ext = Extraction(**_unreadable(f"could not read file ({type(e).__name__})"))
     return ExtractedDocument(**ext.model_dump(), file=path.name, reader=label)

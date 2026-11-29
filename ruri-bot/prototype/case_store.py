@@ -4,6 +4,10 @@ The Case engine (case_engine.py) reads and writes timelines only through the Cas
 Implementations:
   - FileCaseStore: one directory per Case (events.jsonl + head.json), the local default.
   - PostgresCaseStore (pg_store.py): Neon in deployment, selected whenever DATABASE_URL is set.
+    On Vercel it is the only store: without DATABASE_URL there is no store (StoreUnavailable).
+
+No store keeps document bytes: uploads live only for the request that brought them. A later Visit
+reuses a document's stored extraction, matched by the sha256 recorded on the Case timeline.
 
 The contract every store must meet is tests/test_case_store_contract.py (spec test seam 2):
 events read back in append order, the chain head advances with each append, an append whose
@@ -34,6 +38,9 @@ GENESIS = "0" * 64
 RETENTION_ENV = "CASE_RETENTION_DAYS"
 DEFAULT_RETENTION_DAYS = 30
 CASE_ID_RE = re.compile(r"[A-Za-z0-9-]{3,64}")
+# The Case summary every store keeps (pg_store's `cases` columns; the file store's created.json).
+META_FIELDS = ("sample_case", "applicant", "borrower_id", "application_id", "language", "reader",
+               "message_mode", "policy_sha", "prompt_sha")
 
 
 class Head(NamedTuple):
@@ -48,6 +55,10 @@ class StaleHeadError(RuntimeError):
 
 class CaseExistsError(RuntimeError):
     """create() for a case id that already exists."""
+
+
+class StoreUnavailable(RuntimeError):
+    """No Case store can be used here (on Vercel without DATABASE_URL): fail closed."""
 
 
 def canon(obj) -> str:
@@ -68,9 +79,12 @@ def chain_event(head: Head, fields: Mapping[str, Any]) -> dict:
 @runtime_checkable
 class CaseStore(Protocol):
     def create(self, case_id: str, meta: Mapping[str, Any]) -> None:
-        """Register a new Case with no events. `meta` is the Case's summary (sample case,
-        applicant, ...); a store may keep it for listing but the timeline is the record.
-        Raises CaseExistsError if the id is taken, KeyError for a malformed id."""
+        """Register a new Case with no events. `meta` is the Case's summary (META_FIELDS: sample
+        case, applicant, policy and prompt versions, ...), kept by every store; the Case timeline
+        is the record. Raises CaseExistsError if the id is taken, KeyError for a malformed id."""
+
+    def meta(self, case_id: str) -> dict:
+        """The summary given to create(), as META_FIELDS -> str or None. KeyError if unknown."""
 
     def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
         """Append one event. Refused with StaleHeadError unless expected_prev_hash is the
@@ -94,13 +108,10 @@ class CaseStore(Protocol):
 
     def load_extraction(self, case_id: str, key: str) -> Optional[str]: ...
 
-    def upload_dir(self, case_id: str) -> Path:
-        """A local directory for copies of a Case's uploaded documents (not the timeline)."""
-
     # Retention: synthetic Case data must not grow without bound.
     def purge_created_before(self, cutoff: datetime) -> list[str]:
-        """Delete every Case created before `cutoff` (timezone-aware) with all its events,
-        extractions and uploaded copies; return their ids. Whole Cases only: no remaining Case's
+        """Delete every Case created before `cutoff` (timezone-aware) with all its events and
+        extractions; return their ids. Whole Cases only: no remaining Case's
         events change, so every remaining timeline still verifies."""
 
 
@@ -126,7 +137,7 @@ def verify_chain(store: CaseStore, case_id: str) -> tuple[bool, list[str]]:
         raw = store.events(case_id)
         head = store.head(case_id)
     except (KeyError, ValueError) as e:
-        return False, [f"cannot read log: {e}"]
+        return False, [f"cannot read the Case timeline: {e}"]
     for i, e in enumerate(raw, start=1):
         body = {k: v for k, v in e.items() if k != "hash"}
         if e.get("seq") != i:
@@ -137,15 +148,17 @@ def verify_chain(store: CaseStore, case_id: str) -> tuple[bool, list[str]]:
             problems.append(f"event {i}: content changed (hash mismatch)")
         prev = e.get("hash")
     if head.seq != len(raw) or head.hash != prev:
-        problems.append(f"head says seq {head.seq}, log has {len(raw)} events: log truncated or head altered")
+        problems.append(f"head says seq {head.seq}, Case timeline has {len(raw)} events: "
+                        "Case timeline truncated or head altered")
     return not problems, problems
 
 
 # ---------- file store ----------
 
 class FileCaseStore:
-    """<root>/<case_id>/events.jsonl (append-only) + head.json, plus extractions/ and files/.
-    Not a production audit store: single host. Appends to one Case are serialised with an
+    """<root>/<case_id>/events.jsonl (the append-only Case timeline) + head.json, created.json
+    (creation time and the Case summary) and extractions/. No document bytes.
+    Not a production store for Case timelines: single host. Appends to one Case are serialised with an
     exclusive lock on <case_id>/.lock (POSIX flock), across threads and processes on this host."""
 
     def __init__(self, root: Path | str):
@@ -153,7 +166,7 @@ class FileCaseStore:
         self.root.mkdir(parents=True, exist_ok=True)
         gi = self.root / ".gitignore"
         if not gi.exists():
-            gi.write_text("# audit logs of synthetic demo cases: never commit\n*\n")
+            gi.write_text("# Case timelines of synthetic demo cases: never commit\n*\n")
 
     def _dir(self, case_id: str) -> Path:
         if not CASE_ID_RE.fullmatch(case_id):
@@ -177,8 +190,16 @@ class FileCaseStore:
             raise CaseExistsError(f"case {case_id!r} exists")
         self._dir(case_id).mkdir(parents=True, exist_ok=True)
         (self._dir(case_id) / "created.json").write_text(
-            json.dumps({"created_at": datetime.now(timezone.utc).isoformat()}))
+            json.dumps({"created_at": datetime.now(timezone.utc).isoformat(), "meta": meta_values(meta)}))
         self._log(case_id).touch()
+
+    def meta(self, case_id: str) -> dict:
+        self._known(case_id)
+        try:
+            saved = json.loads((self._dir(case_id) / "created.json").read_text()).get("meta") or {}
+        except (OSError, ValueError):
+            saved = {}
+        return {k: saved.get(k) for k in META_FIELDS}
 
     def exists(self, case_id: str) -> bool:
         try:
@@ -235,12 +256,9 @@ class FileCaseStore:
         p = self._ext(case_id, key)
         return p.read_text(encoding="utf-8") if p.is_file() else None
 
-    def upload_dir(self, case_id: str) -> Path:
-        return self._dir(case_id) / "files"
-
     def _created_at(self, case_id: str) -> datetime:
         """created.json; for a Case written before it existed, its first event's time, else the
-        log file's modification time."""
+        Case timeline file's modification time."""
         d = self._dir(case_id)
         try:
             return datetime.fromisoformat(json.loads((d / "created.json").read_text())["created_at"])
@@ -270,18 +288,26 @@ class FileCaseStore:
 
 # ---------- selection ----------
 
+def meta_values(meta: Mapping[str, Any]) -> dict:
+    """META_FIELDS from `meta`, as text or None (what every store keeps)."""
+    return {k: None if meta.get(k) is None else str(meta.get(k)) for k in META_FIELDS}
+
+
 def default_file_root() -> Path:
     return Path(os.environ.get("CASE_STORE_DIR") or (BASE / ".case_store"))
 
 
 def from_env() -> CaseStore:
     """The Case store for this process, chosen from the environment at call time:
-    DATABASE_URL set -> Postgres (schema from `python pg_store.py migrate`); otherwise the file
-    store under CASE_STORE_DIR (default .case_store/)."""
+    DATABASE_URL set -> Postgres (schema from `python pg_store.py migrate`); on Vercel without it,
+    StoreUnavailable (never a silent fall back to files on a serverless instance); otherwise the
+    file store under CASE_STORE_DIR (default .case_store/)."""
     url = os.environ.get("DATABASE_URL")
     if url:
         import pg_store
         return pg_store.PostgresCaseStore(url)
+    if os.environ.get("VERCEL_ENV"):
+        raise StoreUnavailable("Cases are unavailable: no Case database is configured (DATABASE_URL).")
     return FileCaseStore(default_file_root())
 
 

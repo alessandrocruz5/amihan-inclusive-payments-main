@@ -260,6 +260,26 @@ def test_purge_removes_cases_opened_before_the_cutoff_and_leaves_the_rest_verifi
     assert s.events("C13-old00001") == [] and s.load_extraction("C13-old00001", "abc_offline") is None
 
 
+def test_every_store_keeps_the_case_summary_given_at_creation(kit):
+    s = kit.store
+    s.create("C01-meta0001", {"sample_case": "C01", "applicant": "Test Person", "reader": "offline",
+                              "policy_sha": "0123456789ab", "prompt_sha": "ba9876543210", "not_a_field": "x"})
+    m = s.meta("C01-meta0001")
+    assert set(m) == set(case_store.META_FIELDS)
+    assert (m["sample_case"], m["applicant"], m["reader"], m["policy_sha"], m["prompt_sha"]) == \
+        ("C01", "Test Person", "offline", "0123456789ab", "ba9876543210")
+    assert m["language"] is None
+    with pytest.raises(KeyError):
+        s.meta("C99-nothere01")
+
+
+def test_from_env_fails_closed_on_vercel_without_a_database(monkeypatch, tmp_path):
+    monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
+    monkeypatch.setenv("VERCEL_ENV", "preview")
+    with pytest.raises(case_store.StoreUnavailable):
+        case_store.from_env()
+
+
 def test_from_env_selects_the_file_store_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
     s = case_store.from_env()

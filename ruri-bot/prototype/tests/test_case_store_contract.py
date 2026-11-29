@@ -57,13 +57,33 @@ def _memory_kit(tmp_path) -> StoreKit:
     return StoreKit(s, edit, delete)
 
 
-# Ticket 02 adds "postgres" here (skipped unless TEST_DATABASE_URL is set).
-KITS = {"file": _file_kit, "memory": _memory_kit}
+def _postgres_kit(tmp_path, request) -> StoreKit:
+    import psycopg
+    import pg_store
+    url = request.getfixturevalue("pg_scratch")  # skips unless TEST_DATABASE_URL or pgserver
+
+    def sql(q, *args):
+        with psycopg.connect(url, autocommit=True) as c:
+            c.execute(q, args)
+
+    def edit(cid, seq):
+        sql("UPDATE case_events SET payload = '{\"n\": -1}'::json WHERE case_id = %s AND seq = %s", cid, seq)
+
+    def delete(cid, seq):
+        sql("DELETE FROM case_events WHERE case_id = %s AND seq = %s", cid, seq)
+
+    return StoreKit(pg_store.PostgresCaseStore(url), edit, delete)
+
+
+# postgres runs against TEST_DATABASE_URL, else an embedded pgserver; skipped when neither exists.
+KITS = {"file": lambda tmp_path, request: _file_kit(tmp_path),
+        "memory": lambda tmp_path, request: _memory_kit(tmp_path),
+        "postgres": _postgres_kit}
 
 
 @pytest.fixture(params=sorted(KITS))
 def kit(request, tmp_path) -> StoreKit:
-    return KITS[request.param](tmp_path)
+    return KITS[request.param](tmp_path, request)
 
 
 def _append(store: CaseStore, cid: str, n: int) -> dict:
@@ -178,7 +198,44 @@ def test_extraction_cache_round_trip(kit):
     assert s.load_extraction("C11-aaaa1111", "abc_offline") == '{"doc_type":"x"}'
 
 
+def test_concurrent_appends_to_one_case_cannot_both_succeed(kit):
+    import threading
+    s = kit.store
+    s.create("C12-aaaa1111", {})
+    _append(s, "C12-aaaa1111", 0)
+    head = s.head("C12-aaaa1111")
+    racers = 8
+    start, results = threading.Barrier(racers), []
+
+    def race(n):
+        ev = case_store.chain_event(head, {"at": "x", "case_id": "C12-aaaa1111", "visit": 1, "actor": "system",
+                                           "kind": "check", "source": "contract", "citations": [],
+                                           "payload": {"n": n}})
+        start.wait()
+        try:
+            s.append("C12-aaaa1111", ev, expected_prev_hash=head.hash)
+            results.append("ok")
+        except StaleHeadError:
+            results.append("stale")
+
+    threads = [threading.Thread(target=race, args=(n,)) for n in range(racers)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["ok"] + ["stale"] * (racers - 1)
+    assert len(s.events("C12-aaaa1111")) == 2
+    assert case_store.verify_chain(s, "C12-aaaa1111") == (True, [])
+
+
 def test_from_env_selects_the_file_store_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
     s = case_store.from_env()
     assert isinstance(s, case_store.FileCaseStore) and isinstance(s, CaseStore)
+
+
+def test_from_env_selects_postgres_when_a_database_url_is_set(monkeypatch, pg_scratch):
+    import pg_store
+    monkeypatch.setenv("DATABASE_URL", pg_scratch)
+    s = case_store.from_env()
+    assert isinstance(s, pg_store.PostgresCaseStore) and isinstance(s, CaseStore)

@@ -30,6 +30,20 @@ Check the result against the expected gaps (server running):
 
 `CASE_MODEL` overrides the reading model (default `claude-haiku-5-5`).
 
+## Case store
+
+Cases are kept in files under `CASE_STORE_DIR` (default `.case_store/`) unless `DATABASE_URL` is
+set, in which case they are kept in Postgres (Neon in deployment). Create or update the schema
+first; each migration in `migrations/` is applied once and recorded in `schema_migrations`:
+
+```bash
+DATABASE_URL=postgresql://... .venv/bin/python pg_store.py migrate
+```
+
+Tests run the Case store contract against Postgres using `TEST_DATABASE_URL` if set, else an
+embedded server (`pgserver`, in requirements-dev); without either, those tests are skipped. With
+`DATABASE_URL` set, the check scripts each run in a fresh scratch schema on that server.
+
 ## Sample set
 
 Applicant `Juan M. Dela Cruz`; six synthetic documents with these planted gaps:

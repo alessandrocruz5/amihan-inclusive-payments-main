@@ -5,3 +5,4 @@ pyyaml==6.0.4
 python-multipart==0.0.34
 pillow==13.0.0
 pydantic==2.14.4
+psycopg[binary]==3.3.9

@@ -1,11 +1,21 @@
 """The Case engine reads and writes Case timelines only through a CaseStore."""
+import pytest
+
 import case_engine
 import case_store
 from memory_store import MemoryCaseStore
 
 
-def test_engine_runs_a_case_on_any_case_store():
-    store = MemoryCaseStore()
+@pytest.fixture(params=["memory", "postgres"])
+def any_store(request):
+    if request.param == "memory":
+        return MemoryCaseStore()
+    import pg_store
+    return pg_store.PostgresCaseStore(request.getfixturevalue("pg_scratch"))
+
+
+def test_engine_runs_a_case_on_any_case_store(any_store):
+    store = any_store
     eng = case_engine.CaseEngine(store)
     st = eng.open_case("C01")
     assert store.list_case_ids() == [st.case_id]

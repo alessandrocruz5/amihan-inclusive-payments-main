@@ -41,8 +41,8 @@ only documents do. Anything the agent cannot answer from policy is marked for a 
 
 Storage: every timeline read and write goes through a CaseStore (case_store.py). The default is
 the file store under CASE_STORE_DIR, default ruri-bot/prototype/.case_store/ (git-ignored by its
-own .gitignore). Synthetic data only. The file store is not a production audit store: Neon is the
-plan for that.
+own .gitignore). With DATABASE_URL set, the Postgres store (pg_store.py, Neon in deployment) is
+used instead. Synthetic data only. The file store is not a production audit store.
 """
 from __future__ import annotations
 

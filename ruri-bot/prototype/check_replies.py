@@ -24,12 +24,14 @@ import _venv
 _venv.ensure()
 
 import case_engine  # noqa: E402
+import case_store  # noqa: E402
 import replies  # noqa: E402
 import solution  # noqa: E402
 
 BASE = Path(__file__).parent
 S = BASE / "samples_20"
-store = Path(tempfile.mkdtemp(prefix="ruribot_replies_"))
+store_dir = Path(tempfile.mkdtemp(prefix="ruribot_replies_"))
+store = case_store.scratch_store(store_dir)  # a fresh Postgres schema when DATABASE_URL is set, else files in store_dir
 eng = case_engine.CaseEngine(store)
 fails: list[str] = []
 
@@ -213,7 +215,7 @@ print(f"replies read as expected      {read_ok}/{len(CASES)}  (en, tl, ceb, tagl
 print(f"engine checks                 {sum(eng_checks.values())}/{len(eng_checks)}")
 print(f"borrower-reply guards         {sum(guard.values())}/{len(attempts)}")
 print(f"live reader validation        {sum(live.values())}/{len(live)}")
-shutil.rmtree(store, ignore_errors=True)
+shutil.rmtree(store_dir, ignore_errors=True)
 if fails:
     print("\nFAIL:")
     for m in fails[:30]:

@@ -27,6 +27,7 @@ import _venv
 _venv.ensure()
 
 import case_engine  # noqa: E402
+import case_store  # noqa: E402
 import lookup  # noqa: E402
 import planner  # noqa: E402
 import process  # noqa: E402
@@ -40,7 +41,8 @@ FOLLOW = json.loads((S / "followups" / "followups.json").read_text())["cases"]
 POL = lookup.policy()
 RULES = POL.retrieve(POL.product).rules
 CHECKLIST = [r.rule_id for r in RULES if r.section == "checklist"]
-store = Path(tempfile.mkdtemp(prefix="ruribot_plans_"))
+store_dir = Path(tempfile.mkdtemp(prefix="ruribot_plans_"))
+store = case_store.scratch_store(store_dir)  # a fresh Postgres schema when DATABASE_URL is set, else files in store_dir
 eng = case_engine.CaseEngine(store)
 fails: list[str] = []
 counts = {}
@@ -155,8 +157,10 @@ check_citations(st)
 
 # ---------- cache tamper: a changed stored reading is read again ----------
 st = eng.open_case("C12")
-cache = next((store / st.case_id / "extractions").glob("*.json"))
-cache.write_text(cache.read_text(encoding="utf-8").replace('"legible":true', '"legible":false', 1), encoding="utf-8")
+# change one stored reading behind the engine's back, through the store's extraction cache
+ext = next(e.payload for e in eng.events(st.case_id) if e.kind == "extraction" and e.payload.get("extraction_sha256"))
+key = f"{ext['file_sha256']}_{ext['read_mode']}"
+store.save_extraction(st.case_id, key, store.load_extraction(st.case_id, key).replace('"legible":true', '"legible":false', 1))
 st = eng.submit_documents(st.case_id, [str(S / "followups/C12/04_barangay_clearance_v2.png")])
 p, o = st.plans[-1]["plan"], st.plans[-1]["outcome"]
 reread = [s for s in p["steps"] if s["tool"] == "read_document" and "changed" in s["why"]]
@@ -224,7 +228,7 @@ print(f"deviations reported           {'yes' if dev_ok else 'NO'}")
 print(f"plans deterministic           {'yes' if det_ok else 'NO'}")
 print(f"planner guards                {sum(guard.values())}/{len(guard)}")
 print(f"replay from disk              {'identical' if replay_ok else 'DIFFERENT'}")
-shutil.rmtree(store, ignore_errors=True)
+shutil.rmtree(store_dir, ignore_errors=True)
 if fails:
     print("\nFAIL:")
     for m in fails[:30]:

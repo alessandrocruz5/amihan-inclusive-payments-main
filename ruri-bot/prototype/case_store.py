@@ -3,7 +3,7 @@
 The Case engine (case_engine.py) reads and writes timelines only through the CaseStore interface.
 Implementations:
   - FileCaseStore: one directory per Case (events.jsonl + head.json), the local default.
-  - (ticket 02) a Postgres store, selected when a database URL is configured.
+  - PostgresCaseStore (pg_store.py): Neon in deployment, selected whenever DATABASE_URL is set.
 
 The contract every store must meet is tests/test_case_store_contract.py (spec test seam 2):
 events read back in append order, the chain head advances with each append, an append whose
@@ -17,6 +17,9 @@ they store what they are given and refuse appends that do not extend the current
 """
 from __future__ import annotations
 
+import atexit
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -117,7 +120,8 @@ def verify_chain(store: CaseStore, case_id: str) -> tuple[bool, list[str]]:
 
 class FileCaseStore:
     """<root>/<case_id>/events.jsonl (append-only) + head.json, plus extractions/ and files/.
-    Not a production audit store: single host, no cross-process locking."""
+    Not a production audit store: single host. Appends to one Case are serialised with an
+    exclusive lock on <case_id>/.lock (POSIX flock), across threads and processes on this host."""
 
     def __init__(self, root: Path | str):
         self.root = Path(root)
@@ -167,13 +171,24 @@ class FileCaseStore:
         d = json.loads(h.read_text())
         return Head(d.get("seq"), d.get("hash"))
 
+    @contextlib.contextmanager
+    def _locked(self, case_id: str):
+        self._known(case_id)
+        with (self._dir(case_id) / ".lock").open("a") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lf, fcntl.LOCK_UN)
+
     def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
-        head = self.head(case_id)
-        if head.hash != expected_prev_hash or event.get("prev_hash") != head.hash or event.get("seq") != head.seq + 1:
-            raise StaleHeadError(f"case {case_id}: append does not extend the current head (seq {head.seq})")
-        with self._log(case_id).open("a", encoding="utf-8") as f:
-            f.write(canon(dict(event)) + "\n")
-        self._head_file(case_id).write_text(json.dumps({"seq": event["seq"], "hash": event["hash"]}))
+        with self._locked(case_id):
+            head = self.head(case_id)
+            if head.hash != expected_prev_hash or event.get("prev_hash") != head.hash or event.get("seq") != head.seq + 1:
+                raise StaleHeadError(f"case {case_id}: append does not extend the current head (seq {head.seq})")
+            with self._log(case_id).open("a", encoding="utf-8") as f:
+                f.write(canon(dict(event)) + "\n")
+            self._head_file(case_id).write_text(json.dumps({"seq": event["seq"], "hash": event["hash"]}))
 
     def list_case_ids(self) -> list[str]:
         return [d.name for d in sorted(self.root.iterdir()) if d.is_dir() and (d / "events.jsonl").is_file()]
@@ -204,7 +219,24 @@ def default_file_root() -> Path:
 
 
 def from_env() -> CaseStore:
-    """The Case store for this process, chosen from the environment at call time.
-    Today: always the file store under CASE_STORE_DIR (default .case_store/).
-    Ticket 02 adds: a Postgres store whenever a database URL is configured."""
+    """The Case store for this process, chosen from the environment at call time:
+    DATABASE_URL set -> Postgres (schema from `python pg_store.py migrate`); otherwise the file
+    store under CASE_STORE_DIR (default .case_store/)."""
+    url = os.environ.get("DATABASE_URL")
+    if url:
+        import pg_store
+        return pg_store.PostgresCaseStore(url)
     return FileCaseStore(default_file_root())
+
+
+def scratch_store(tmp_dir: Path | str, prefix: str = "check") -> CaseStore:
+    """A fresh, empty store for a check script: with DATABASE_URL set, a new migrated schema on
+    that Postgres server (dropped when the process exits); otherwise a file store in tmp_dir."""
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        return FileCaseStore(tmp_dir)
+    import pg_store
+    scoped = pg_store.create_scratch_schema(url, prefix)
+    atexit.register(pg_store.drop_scratch_schema, scoped)
+    pg_store.migrate(scoped)
+    return pg_store.PostgresCaseStore(scoped)

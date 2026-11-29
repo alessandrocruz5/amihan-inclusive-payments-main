@@ -3,114 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RuriBot · Agri Loan Gap List</title>
+<title>Loan officer · RuriBot</title>
+<link rel="stylesheet" href="/static/ruri.css">
 <style>
-  :root { --bg:#f6f5f0; --fg:#1d1d1b; --muted:#66655f; --card:#fff; --line:#dedcd2;
-          --ok:#1d7a46; --warn:#a15c00; --bad:#b3261e; --accent:#2c5fa8; --bubble:#eef3fb; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#161614; --fg:#ececE6; --muted:#a3a29a; --card:#20201d; --line:#383731;
-            --ok:#5fcf8c; --warn:#f0b04a; --bad:#ff8b82; --accent:#8db6f2; --bubble:#1f2a3a; } }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.45 system-ui,sans-serif; }
-  main { max-width:960px; margin:0 auto; padding:24px 16px 64px; }
-  .brand { font-size:2.4rem; font-weight:800; letter-spacing:-.02em; line-height:1.1; margin:0 0 10px; color:var(--accent); }
-  h1 { font-size:1.4rem; margin:0 0 4px; } h2 { font-size:1.05rem; margin:0 0 10px; } h3 { font-size:.95rem; margin:16px 0 8px; }
-  .sub { color:var(--muted); margin:0 0 20px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
-  label { display:block; font-weight:600; margin-bottom:6px; }
-  input[type=text], select { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px;
-                     background:var(--bg); color:var(--fg); font:inherit; }
-  #drop { border:2px dashed var(--line); border-radius:10px; padding:22px; text-align:center; color:var(--muted); margin-top:14px; }
-  #drop.over { border-color:var(--accent); }
-  #names { margin:10px 0 0; padding-left:18px; color:var(--muted); font-size:.9rem; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; align-items:end; }
-  .row > .grow { flex:1 1 200px; }
-  button { padding:10px 16px; border-radius:8px; border:1px solid var(--accent); background:var(--accent);
-           color:#fff; font:inherit; cursor:pointer; }
-  button.alt { background:transparent; color:var(--accent); }
-  button:disabled { opacity:.5; cursor:wait; }
-  #banner { padding:8px 12px; border-radius:8px; margin-bottom:16px; font-size:.9rem; background:var(--card); border:1px solid var(--line); }
-  #banner.offline { border-color:var(--warn); color:var(--warn); }
-  #banner.none { border-color:var(--bad); color:var(--bad); }
-  .err { color:var(--bad); margin-top:12px; }
-  .tablewrap { overflow-x:auto; }
-  table { width:100%; border-collapse:collapse; font-size:.92rem; }
-  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { color:var(--muted); font-weight:600; }
-  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:.8rem; font-weight:600; border:1px solid currentColor; white-space:nowrap; }
-  .present, .ready_for_review { color:var(--ok); } .problem, .flagged { color:var(--warn); } .missing, .incomplete { color:var(--bad); }
-  pre { white-space:pre-wrap; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px; font:inherit; font-size:.92rem; margin:0; }
-  details summary { cursor:pointer; color:var(--muted); }
-  .note { color:var(--muted); font-size:.85rem; }
-  [hidden] { display:none !important; }
-  @media (max-width:560px) { .hide-sm { display:none; } }
-  /* tabs */
-  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:16px; border-bottom:1px solid var(--line); }
-  .tabs button { background:transparent; color:var(--muted); border:none; border-bottom:3px solid transparent; border-radius:0; padding:8px 10px; }
-  .tabs button[aria-selected=true] { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
-  /* chat */
-  .chat { display:flex; flex-direction:column; gap:10px; }
-  .bubble { max-width:92%; padding:10px 12px; border-radius:12px; border:1px solid var(--line); }
-  .bubble.bank { align-self:flex-start; background:var(--bubble); }
-  .bubble.borrower { align-self:flex-end; background:var(--card); }
-  .bubble .who { font-size:.75rem; color:var(--muted); margin-bottom:4px; }
-  .bubble pre { background:transparent; border:none; padding:0; }
-  .thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
-  .thumbs figure { margin:0; width:96px; font-size:.7rem; color:var(--muted); overflow-wrap:anywhere; }
-  .thumbs img { width:96px; height:64px; object-fit:cover; border:1px solid var(--line); border-radius:4px; display:block; }
-  /* citations and flags */
-  .chip { display:inline-block; font:12px/1.4 ui-monospace,monospace; padding:0 6px; margin:2px 3px 0 0; border-radius:4px;
-          background:var(--bg); border:1px solid var(--line); color:var(--muted); overflow-wrap:anywhere; }
-  td .chip { white-space:nowrap; overflow-wrap:normal; }
-  table.audit td .chip { white-space:normal; overflow-wrap:anywhere; }
-  ul.cited { margin:0; padding-left:18px; } ul.cited li { margin-bottom:6px; }
-  .flag { border-left:4px solid var(--warn); padding:8px 10px; margin-bottom:10px; background:var(--bg); border-radius:0 8px 8px 0; }
-  .flag.tamper { border-left-color:var(--bad); }
-  .flag .k { font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-  .decision { padding:8px 12px; border:1px dashed var(--accent); border-radius:8px; color:var(--accent); font-size:.9rem; margin:8px 0 0; }
-  tr.pick { cursor:pointer; } tr.pick:hover td { background:var(--bg); }
-  /* officer action */
-  textarea { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); font:inherit; resize:vertical; }
-  .opts { display:flex; flex-wrap:wrap; gap:8px 18px; margin:4px 0 12px; }
-  .opts label { display:inline-flex; align-items:center; gap:6px; font-weight:400; margin:0; cursor:pointer; }
-  .items label { display:flex; align-items:flex-start; gap:8px; font-weight:400; margin:0 0 6px; cursor:pointer; }
-  .items input { margin-top:4px; }
-  .act { border-left:4px solid var(--accent); padding:8px 10px; margin-top:10px; background:var(--bg); border-radius:0 8px 8px 0; }
-  .act.approved { border-left-color:var(--ok); } .act.declined { border-left-color:var(--bad); } .act.more_info_requested { border-left-color:var(--warn); }
-  .approved { color:var(--ok); } .declined { color:var(--bad); } .more_info_requested { color:var(--warn); }
-  /* borrower replies */
-  button.small { padding:4px 10px; font-size:.82rem; }
-  .reply { border-left:4px solid var(--line); padding:8px 10px; margin-bottom:10px; background:var(--bg); border-radius:0 8px 8px 0; }
-  .reply.officer { border-left-color:var(--warn); }
-  .reply blockquote { margin:6px 0; padding:0; font-style:italic; }
-  mark { background:var(--bubble); color:inherit; border-bottom:2px solid var(--accent); padding:0 1px; }
-  /* metrics */
-  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin:6px 0; }
-  .tile { border:1px solid var(--line); border-radius:8px; padding:10px; background:var(--bg); }
-  .tile .v { font-size:1.35rem; font-weight:700; font-variant-numeric:tabular-nums; }
-  .tile .l { font-size:.8rem; color:var(--muted); }
-  .tile .ev { font:11px/1.3 ui-monospace,monospace; color:var(--muted); margin-top:4px; overflow-wrap:anywhere; }
-  dl dt { font-weight:600; margin-top:6px; } dl dd { margin:0 0 0 0; color:var(--muted); font-size:.88rem; }
+  .tabs { display:flex; gap:4px 18px; flex-wrap:wrap; margin:0 0 20px; border-bottom:1.5px solid var(--ink); }
+  .tabs button { background:transparent; color:var(--ink-2); border:0; border-bottom:3px solid transparent; padding:10px 2px 8px; margin-bottom:-1.5px; font-weight:600; }
+  .tabs button:hover { background:transparent; color:var(--ink); border-bottom-color:var(--hair); }
+  .tabs button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--red); }
+  .picker { background:var(--paper-2); border:1.5px solid var(--ink); padding:16px; margin-bottom:24px; }
+  .picker .note { margin:10px 0 0; }
+  .split { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); gap:0 clamp(24px, 3vw, 44px); align-items:start; }
+  @media (max-width:980px) { .split { grid-template-columns:minmax(0, 1fr); } }
+  #lf, .sheet { scroll-margin-top:70px; }
+  .filehead { border-top:1.5px solid var(--ink); padding:18px 0 8px; }
+  .filehead h2 { font-size:clamp(24px, 2.6vw, 32px); font-weight:800; letter-spacing:-.015em; line-height:1.1; margin:0; }
+  .decision { display:inline-block; margin:12px 0 0; padding:12px 16px; border:1.5px solid var(--ink); background:var(--paper-2); color:var(--ink); font-size:14px; }
+  .flag, .reply, .act { border:1px solid var(--hair); padding:12px 16px; margin-bottom:10px; background:var(--paper); }
+  .flag { border-color:var(--amber); } .flag.tamper { border-color:var(--red-ink); }
+  .flag .k { margin-bottom:6px; } .flag .k .pill { margin-right:8px; }
+  .reply.officer { border-color:var(--amber); }
+  .reply blockquote { margin:6px 0; padding:0 0 0 12px; border-left:1.5px solid var(--hair); font-style:italic; color:var(--ink); }
+  .act.approved { border-color:var(--green); } .act.declined { border-color:var(--red-ink); } .act.more_info_requested { border-color:var(--amber); }
+  mark { background:var(--red-wash); color:inherit; border-bottom:2px solid var(--red); padding:0 1px; }
+  .opts { display:flex; flex-wrap:wrap; gap:8px 20px; margin:4px 0 14px; }
+  .opts label, .items label { display:inline-flex; align-items:center; gap:8px; font-weight:400; margin:0; cursor:pointer; color:var(--ink); font-size:15px; }
+  .items label { display:flex; align-items:flex-start; margin-bottom:8px; }
+  .items input { margin-top:2px; flex:none; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); border-top:1.5px solid var(--ink); border-left:1px solid var(--hair); margin:6px 0 10px; }
+  .tile { border-right:1px solid var(--hair); border-bottom:1px solid var(--hair); padding:12px 16px; }
+  .tile .v { font:700 20px/1.2 var(--mono); color:var(--ink); font-variant-numeric:tabular-nums; }
+  .tile .l { font-size:13px; color:var(--ink-2); margin-top:2px; }
+  .tile .ev { font:11.5px/1.35 var(--mono); color:var(--ink-3); margin-top:4px; overflow-wrap:anywhere; }
+  dl dt { font-weight:700; color:var(--ink); margin-top:8px; } dl dd { margin:0; color:var(--ink-2); font-size:14px; }
+  .pagefoot { border-top:1.5px solid var(--ink); padding-top:12px; margin-top:8px; }
+  #drop { border:1.5px dashed var(--ink); padding:22px; text-align:center; color:var(--ink-2); margin-top:14px; background:var(--paper-2); }
+  #drop.over { border-style:solid; border-color:var(--red); background:var(--red-wash); }
+  #names { margin:10px 0 0; padding-left:18px; color:var(--ink-2); font-size:14px; text-align:left; }
+  .loopneed { margin-bottom:6px; }
+  /* the intake queue holds 20 cases: cap it so the opening row stays balanced */
+  .capped { max-height:420px; overflow:auto; }
+  .capped th { position:sticky; top:0; z-index:1; }
 </style>
+<script>
+// Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.assign('/login'); return r; };
+</script>
+<script src="/static/ruri.js"></script>
 </head>
 <body>
+<header class="band">
+  <div class="in">
+    <a class="mark" href="/">RuriBot</a>
+    <span class="screen">Loan officer</span>
+    <div class="end"><span class="screen" style="font-weight:400">The agent prepares; a person decides.</span></div>
+  </div>
+</header>
 <main>
-  <p class="brand">RuriBot</p>
-  <h1>Agri loan: file assembly</h1>
-  <p class="sub">Collect everything in one visit, then hand a cited loan file to the officer. RuriBot prepares; the loan officer decides.</p>
+  <h1>Agri loan files</h1>
+  <p class="lede">RuriBot collects every document in one visit, checks it, and hands a <b>cited Loan file</b> to the loan officer. Only a person records the Officer decision.</p>
   <div id="banner" hidden></div>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-view="borrower" aria-selected="true">Borrower chat</button>
-    <button role="tab" data-view="officer" aria-selected="false">Officer review</button>
-    <button role="tab" data-view="audit" aria-selected="false">Audit log</button>
+  <nav class="tabs" role="tablist" aria-label="Officer screen">
+    <button role="tab" data-view="officer" aria-selected="true">Cases</button>
+    <button role="tab" data-view="audit" aria-selected="false">Case timeline</button>
     <button role="tab" data-view="metrics" aria-selected="false">Pilot metrics</button>
     <button role="tab" data-view="v1" aria-selected="false">Quick gap list (v1)</button>
   </nav>
 
-  <!-- shared case picker for the v2 views -->
-  <section class="card" id="picker">
-    <div class="row" style="margin-top:0">
+  <!-- shared case picker for the Case views -->
+  <section class="picker" id="picker">
+    <div class="row top">
       <div class="grow"><label for="case">Synthetic case</label><select id="case"></select></div>
       <div class="grow"><label for="lang">Message language</label>
         <select id="lang">
@@ -118,164 +81,150 @@
           <option value="ceb">Cebuano</option><option value="taglish">Taglish</option>
           <option value="ilo">Ilocano (falls back to Tagalog offline)</option><option value="hil">Hiligaynon (falls back to Tagalog offline)</option>
         </select></div>
-      <button id="run">Open new case</button>
+      <div class="grow"><label for="officer">Officer name (logged when you open a Loan file)</label>
+        <input id="officer" type="text" maxlength="80" value="demo-officer" autocomplete="off"></div>
+      <button id="run" type="button">Open new case</button>
     </div>
-    <p class="note">Synthetic borrowers only (samples_20). Each "Open new case" starts a case with its own audit log. <span id="readerNote"></span></p>
+    <p class="note">Synthetic borrowers only (samples_20). Each new case gets its own Case timeline. <span id="readerNote"></span></p>
     <div id="v2err" class="err" role="alert"></div>
   </section>
 
-  <!-- borrower chat / checklist -->
-  <section id="view-borrower">
-    <div class="card">
-      <h2>Borrower chat</h2>
-      <div class="chat" id="chat"><p class="note">Pick a case and press <b>Start case</b>.</p></div>
-      <div id="replyBox" hidden>
-        <h3>Reply as the borrower</h3>
-        <div class="row" style="margin-top:0" id="replySamples"></div>
-        <textarea id="replyText" rows="2" maxlength="1000" placeholder="e.g. Dadalhin ko po bukas ang clearance." style="margin-top:8px"></textarea>
-        <div class="row" style="margin-top:8px"><button id="sendReply">Send reply</button></div>
-        <p class="note">RuriBot reads which item each part of the reply is about, checks it against the file, and answers with the policy clause. Questions, and anything it cannot match, go to a loan officer. A reply never changes the file: documents do.</p>
-      </div>
-      <div id="visit" hidden>
-        <h3>Return visit</h3>
-        <div class="row" style="margin-top:0">
-          <button id="simulate" class="alt">Simulate return visit (sample documents)</button>
-          <div class="grow"><input id="visitFiles" type="file" multiple accept="image/*,application/pdf"></div>
-          <button id="sendVisit" class="alt">Send uploaded documents</button>
-        </div>
-        <p class="note">Offline, only synthetic sample images can be read: uploaded copies of them work, other files come back unreadable. Sample follow-up images: <span id="fuLinks"></span></p>
-      </div>
+  <!-- Case queue and Case review -->
+  <section id="view-officer">
+    <div class="grid2">
+      <section class="sheet" aria-labelledby="hOpen">
+        <h2 id="hOpen">Open cases on this server</h2>
+        <div class="tablewrap"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Visits</th><th class="hide-sm">Events</th><th class="hide-sm">Views</th><th>Decision</th></tr></thead>
+          <tbody id="sessions"><tr><td colspan="7" class="note">None yet.</td></tr></tbody></table></div>
+        <p class="note">Click a row to review that case.</p>
+      </section>
+      <section class="sheet" aria-labelledby="hQueue">
+        <h2 id="hQueue">Synthetic intake queue</h2>
+        <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Gaps</th><th>Flags</th><th class="hide-sm">Decision</th></tr></thead>
+          <tbody id="queue"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
+        <p class="note">Statuses come from the synthetic sidecars (no API calls). Click a row to open a new case for it.</p>
+      </section>
     </div>
-    <div class="card" id="checklistCard" hidden>
-      <h2>Checklist</h2>
-      <div class="tablewrap"><table><thead><tr><th>Requirement</th><th>Status</th><th>File</th></tr></thead><tbody id="checklist"></tbody></table></div>
-    </div>
-  </section>
 
-  <!-- loan officer review -->
-  <section id="view-officer" hidden>
-    <div class="card">
-      <div class="row" style="margin-top:0">
-        <div class="grow"><label for="officer">Officer name (logged when you open a loan file)</label>
-          <input id="officer" type="text" maxlength="80" value="demo-officer" autocomplete="off"></div>
-      </div>
-      <h3>Open cases on this server</h3>
-      <div class="tablewrap"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Visits</th><th class="hide-sm">Events</th><th class="hide-sm">Views</th><th>Decision</th></tr></thead>
-        <tbody id="sessions"><tr><td colspan="7" class="note">None yet.</td></tr></tbody></table></div>
-    </div>
-    <div class="card">
-      <h2>Synthetic intake queue</h2>
-      <div class="tablewrap"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Gaps</th><th>Flags</th><th class="hide-sm">Decision</th></tr></thead>
-        <tbody id="queue"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
-      <p class="note">Statuses come from the synthetic sidecars (no API calls). Click a row to open a new case for it.</p>
-    </div>
     <div id="lf" hidden>
-      <div class="card">
-        <div class="row" style="margin-top:0;justify-content:space-between">
-          <h2 id="lfTitle" style="margin:0"></h2>
-          <div id="roundPick"></div>
+      <div class="filehead">
+        <div class="row top between">
+          <h2 id="lfTitle"></h2>
+          <a class="btn alt" id="toBorrower" href="/borrower">Borrower view (simulated)</a>
         </div>
+        <div class="row" id="roundPick" style="margin-top:10px"></div>
         <p id="lfMeta" class="note"></p>
         <p class="decision" id="lfDecision"></p>
       </div>
-      <div class="card" id="actCard">
-        <h2>Officer action</h2>
-        <p class="note" id="actNote" style="margin-top:0"></p>
-        <div id="actForm">
-          <div class="opts" role="radiogroup" aria-label="Officer action">
-            <label><input type="radio" name="act" value="approved"> Approve</label>
-            <label><input type="radio" name="act" value="declined"> Decline</label>
-            <label><input type="radio" name="act" value="more_info_requested"> Request more info</label>
-          </div>
-          <div id="actItems" hidden>
-            <label>Ask the borrower to bring</label>
-            <div class="items" id="actItemList"></div>
-            <p class="note">The borrower gets one message in their language listing these items with their policy clauses. Your reason below is not sent to the borrower.</p>
-          </div>
-          <label for="actReason">Reason <span class="note" id="actReasonHint"></span></label>
-          <textarea id="actReason" rows="3" maxlength="1000"></textarea>
-          <div class="row"><button id="actSubmit">Record decision</button></div>
-          <div id="actErr" class="err" role="alert"></div>
+
+      <div class="split">
+        <div>
+          <section class="sheet"><h2><span class="num">01</span>Applicant summary</h2><ul class="cited" id="lfSummary"></ul></section>
+          <section class="sheet"><h2><span class="num">02</span>Document verification</h2>
+            <div class="tablewrap"><table><thead><tr><th>Requirement</th><th>Status</th><th>File / detail</th><th>Clause</th></tr></thead><tbody id="lfDocs"></tbody></table></div>
+            <p id="lfUnrec" class="note"></p></section>
+          <section class="sheet"><h2><span class="num">03</span>Cash-flow evidence note</h2><p class="note" id="lfDisclaimer"></p><ul class="cited" id="lfCash"></ul></section>
+          <section class="sheet"><h2><span class="num">04</span>Flags for officer verification</h2><div id="lfFlags"></div><div id="lfNotChecked"></div></section>
+          <section class="sheet"><h2><span class="num">05</span>Borrower follow-up</h2><div id="lfFollow"></div></section>
+          <section class="sheet"><h2><span class="num">06</span>Borrower replies</h2><div id="lfReplies"></div></section>
+          <section class="sheet"><h2><span class="num">07</span>Policy rules cited</h2>
+            <div class="tablewrap"><table><thead><tr><th>Clause</th><th>Rule</th><th class="hide-sm">Section</th></tr></thead><tbody id="lfRules"></tbody></table></div>
+            <p class="note">Clause IDs are placeholders from the sample policy, not a real bank's policy.</p></section>
         </div>
-        <div id="actHistory"></div>
+        <aside>
+          <section class="sheet" id="actCard">
+            <h2>Officer decision</h2>
+            <p class="note" id="actNote" style="margin-top:0"></p>
+            <div id="actForm">
+              <div class="opts" role="radiogroup" aria-label="Officer decision">
+                <label><input type="radio" name="act" value="approved"> Approve</label>
+                <label><input type="radio" name="act" value="declined"> Decline</label>
+                <label><input type="radio" name="act" value="more_info_requested"> Request more info</label>
+              </div>
+              <div id="actItems" hidden>
+                <label>Ask the borrower to bring</label>
+                <div class="items" id="actItemList"></div>
+                <p class="note">The borrower gets one message in their language listing these items with their policy clauses. Your reason below is not sent to the borrower.</p>
+              </div>
+              <label for="actReason">Reason <span class="note" id="actReasonHint" style="font-weight:400"></span></label>
+              <textarea id="actReason" rows="3" maxlength="1000"></textarea>
+              <div class="row"><button id="actSubmit" type="button">Record decision</button></div>
+              <div id="actErr" class="err" role="alert"></div>
+            </div>
+            <div id="actHistory"></div>
+          </section>
+          <section class="sheet" id="polCard">
+            <h2>Policy search</h2>
+            <div class="row top">
+              <div class="grow"><label for="polQ">Search the lending manual and BSP circulars</label>
+                <input id="polQ" type="text" maxlength="500" placeholder="e.g. tenant farmer without land title" autocomplete="off"></div>
+              <button id="polGo" class="alt" type="button">Search</button>
+            </div>
+            <p class="note" id="polNote">Keyword search. The manual is a synthetic sample; no BSP circulars are loaded yet. Searches made with a case open are added to its Case timeline under your officer name.</p>
+            <div id="polResults"></div>
+          </section>
+        </aside>
       </div>
-      <div class="card" id="polCard">
-        <h2>Policy search</h2>
-        <div class="row" style="margin-top:0">
-          <div class="grow"><label for="polQ">Search the lending manual and BSP circulars</label>
-            <input id="polQ" type="text" maxlength="500" placeholder="e.g. tenant farmer without land title" autocomplete="off"></div>
-          <button id="polGo" class="alt">Search</button>
-        </div>
-        <p class="note" id="polNote">Keyword search. The manual is a synthetic sample; no BSP circulars are loaded yet. Searches made with a case open are logged to its audit trail under your officer name.</p>
-        <div id="polResults"></div>
-      </div>
-      <div class="card" id="caseMetricsCard">
-        <h2>Case metrics</h2>
-        <div class="tiles" id="caseTiles"></div>
-        <p class="note">Replayed from this case's audit log; each figure lists the events it comes from. Elapsed times, not staff time.</p>
-      </div>
-      <div class="card" id="loopCard">
+
+      <section class="sheet" id="loopCard">
         <h2>Agent loop</h2>
         <p class="note" style="margin-top:0">Plan → act → check, each time something reaches the case. The plan is fixed by policy and case data, not chosen by a model.</p>
         <div id="loopNeeds"></div>
         <div id="loopMetrics" class="note"></div>
         <div id="loopIters"></div>
+      </section>
+      <section class="sheet" id="caseMetricsCard">
+        <h2>Case metrics</h2>
+        <div class="tiles" id="caseTiles"></div>
+        <p class="note">Replayed from this case's Case timeline; each figure lists the events it comes from. Elapsed times, not staff time.</p>
+      </section>
+      <div class="pagefoot">
+        <p id="lfAudit" class="note" style="margin-top:0"></p>
+        <div class="row"><button id="copyMd" class="alt" type="button">Copy Loan file (Markdown)</button><button id="toAudit" class="alt" type="button">Open Case timeline</button></div>
       </div>
-      <div class="card"><h2>Applicant summary</h2><ul class="cited" id="lfSummary"></ul></div>
-      <div class="card"><h2>Document verification</h2>
-        <div class="tablewrap"><table><thead><tr><th>Requirement</th><th>Status</th><th>File / detail</th><th>Clause</th></tr></thead><tbody id="lfDocs"></tbody></table></div>
-        <p id="lfUnrec" class="note"></p></div>
-      <div class="card"><h2>Cash-flow evidence note</h2><p class="note" id="lfDisclaimer"></p><ul class="cited" id="lfCash"></ul></div>
-      <div class="card"><h2>Flags for officer verification</h2><div id="lfFlags"></div><div id="lfNotChecked"></div></div>
-      <div class="card"><h2>Borrower follow-up</h2><div id="lfFollow"></div></div>
-      <div class="card"><h2>Borrower replies</h2><div id="lfReplies"></div></div>
-      <div class="card"><h2>Policy rules cited</h2>
-        <div class="tablewrap"><table><thead><tr><th>Clause</th><th>Rule</th><th class="hide-sm">Section</th></tr></thead><tbody id="lfRules"></tbody></table></div>
-        <p class="note">Clause IDs are placeholders from the sample policy, not a real bank's policy.</p></div>
-      <div class="card"><p id="lfAudit" class="note" style="margin-top:0"></p>
-        <div class="row"><button id="copyMd" class="alt">Copy loan file (Markdown)</button><button id="toAudit" class="alt">Open audit log</button></div></div>
     </div>
   </section>
 
-  <!-- audit log -->
+  <!-- Case timeline: the audit trail -->
   <section id="view-audit" hidden>
-    <div class="card">
-      <h2>Audit log</h2>
+    <section class="sheet">
+      <h2>Case timeline</h2>
       <p id="auditHead" class="note">Open a case first.</p>
-      <div class="row" style="margin-top:0">
+      <div class="row top">
         <div class="grow"><label for="auditKind">Show</label>
           <select id="auditKind"><option value="">All events</option></select></div>
-        <button id="auditRefresh" class="alt">Refresh and verify</button>
+        <button id="auditRefresh" class="alt" type="button">Refresh and verify</button>
       </div>
-      <div class="tablewrap" style="margin-top:12px"><table class="audit">
+      <div class="tablewrap" style="margin-top:14px"><table class="audit">
         <thead><tr><th>#</th><th>Time</th><th>Visit</th><th>Actor</th><th>Event</th><th>Source</th><th>Citations</th><th class="hide-sm">Hash</th></tr></thead>
         <tbody id="auditRows"></tbody></table></div>
       <p class="note">Append-only: each event stores the hash of the one before it, so any edit or deletion breaks the chain. Click an event to see its full record.</p>
-    </div>
+    </section>
   </section>
 
   <!-- pilot metrics: every case on this server -->
   <section id="view-metrics" hidden>
-    <div class="card">
-      <div class="row" style="margin-top:0;justify-content:space-between">
+    <section class="sheet">
+      <div class="row top between">
         <h2 style="margin:0">Pilot metrics</h2>
-        <div><button id="metricsRefresh" class="alt small">Refresh</button> <a href="/v2/metrics.csv" download>Download CSV</a></div>
+        <div class="row top"><button id="metricsRefresh" class="alt small" type="button">Refresh</button> <a class="btn alt small" href="/v2/metrics.csv" download style="padding:5px 10px;font-size:13px">Download CSV</a></div>
       </div>
-      <p class="note">Every figure is replayed from the cases' audit logs. Synthetic demo cases only. These measure the file-assembly process; none of them rates a borrower or feeds a decision.</p>
+      <p class="note">Every figure is replayed from the Case timelines. Synthetic demo cases only. These measure the file-assembly process; none of them rates a borrower or feeds a decision.</p>
       <div class="tiles" id="metricTiles"></div>
-    </div>
-    <div class="card">
+    </section>
+    <section class="sheet">
       <h2>Per case</h2>
       <div class="tablewrap"><table><thead><tr><th>Case</th><th>Status</th><th>Decision</th><th>To complete</th><th class="hide-sm">To first review</th>
         <th class="hide-sm">Officer review</th><th>Items asked / resolved</th><th>Return visits</th><th>Complete at first review</th><th class="hide-sm">Read / reused</th></tr></thead>
         <tbody id="metricRows"><tr><td colspan="10" class="note">Loading...</td></tr></tbody></table></div>
-      <details style="margin-top:10px"><summary>Definitions</summary><dl id="metricDefs"></dl></details>
-    </div>
+      <details style="margin-top:12px"><summary>Definitions</summary><dl id="metricDefs"></dl></details>
+    </section>
   </section>
 
   <!-- v1: unchanged gap-list flow -->
   <section id="view-v1" hidden>
-  <section class="card" id="intake">
+  <section class="sheet" id="intake">
+    <h2>Quick gap list (v1)</h2>
     <label for="who">Applicant's full name</label>
     <input id="who" type="text" placeholder="e.g. Juan M. Dela Cruz" maxlength="120" autocomplete="off">
     <div id="drop">Drop photos, scans or PDFs here, or <a href="#" id="pick">choose files</a>
@@ -283,62 +232,45 @@
       <ol id="names"></ol>
     </div>
     <div class="row">
-      <button id="go">Check file</button>
+      <button id="go" type="button">Check file</button>
       <button id="sample" class="alt" type="button">Use the synthetic sample set</button>
     </div>
     <div id="err" class="err" role="alert"></div>
   </section>
 
   <section id="result" hidden>
-    <div class="card">
+    <section class="sheet">
       <h2 id="summary"></h2>
-      <table>
+      <div class="tablewrap"><table>
         <thead><tr><th>Requirement</th><th>Status</th><th>Detail</th><th class="hide-sm">Clause</th></tr></thead>
         <tbody id="rows"></tbody>
-      </table>
+      </table></div>
       <p class="note">Clause IDs are placeholders from the sample policy, not a real bank's policy.</p>
       <p id="unrec" class="note"></p>
-    </div>
-    <div class="card">
+    </section>
+    <section class="sheet">
       <h2>Message for the borrower</h2>
       <pre id="text"></pre>
-      <button id="copy" class="alt">Copy gap list</button>
-    </div>
-    <div class="card">
+      <div class="row"><button id="copy" class="alt" type="button">Copy gap list</button></div>
+    </section>
+    <section class="sheet">
       <details><summary>What the reader extracted from each file</summary>
-        <table><thead><tr><th>File</th><th>Type</th><th>Legible</th><th>Name</th><th class="hide-sm">Dates</th></tr></thead>
-        <tbody id="docs"></tbody></table>
+        <div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>File</th><th>Type</th><th>Legible</th><th>Name</th><th class="hide-sm">Dates</th></tr></thead>
+        <tbody id="docs"></tbody></table></div>
       </details>
-    </div>
+    </section>
   </section>
   </section>
 </main>
 <script>
-const $ = id => document.getElementById(id);
 let picked = [];
 
-// ---------- helpers (all data goes in via textContent) ----------
-function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
-function cell(tr, text, cls) { const td = el('td', text, cls); tr.appendChild(td); return td; }
-function pill(status) { return el('span', status.replace(/_/g, ' '), 'pill ' + status); }
-function chips(list) { const s = el('span'); (list || []).forEach(c => s.appendChild(el('span', c, 'chip'))); return s; }
-// Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
-const _fetch = window.fetch.bind(window);
-window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.assign('/login'); return r; };
-async function getJSON(url, opts) {
-  const r = await fetch(url, opts);
-  let j = null; try { j = await r.json(); } catch (_) {}
-  if (!r.ok) throw new Error((j && (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail))) || ('HTTP ' + r.status));
-  return j;
-}
-const LANG = { en:'English', tl:'Tagalog', ceb:'Cebuano', taglish:'Taglish', ilo:'Ilocano', hil:'Hiligaynon' };
-
 // ---------- tabs ----------
-let activeView = 'borrower';
+let activeView = 'officer';
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   activeView = b.dataset.view;
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-  ['borrower', 'officer', 'audit', 'metrics', 'v1'].forEach(v => $('view-' + v).hidden = v !== activeView);
+  ['officer', 'audit', 'metrics', 'v1'].forEach(v => $('view-' + v).hidden = v !== activeView);
   $('picker').hidden = activeView === 'v1' || activeView === 'metrics';
   if (activeView === 'officer') { if (!$('queue').dataset.loaded) loadQueue(); loadSessions(); logOfficerView(); }
   if (activeView === 'audit') loadAudit();
@@ -346,56 +278,60 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
 });
 
 // ---------- status banner ----------
-fetch('/status').then(r => r.json()).then(s => {
-  const b = $('banner'); b.hidden = false;
-  if (s.mode === 'live') { b.textContent = 'Live: documents are read by ' + s.model + '. Use synthetic documents only until data-handling is approved.'; }
-  else if (s.mode === 'offline') { b.className = 'offline'; b.textContent = 'OFFLINE DEMO: answers come from sample sidecar files, not a model. Only synthetic samples work.'; }
-  else { b.className = 'offline'; b.textContent = 'Offline: no API key, so documents are read from synthetic sidecar files and messages come from templates. The v1 tab needs DEMO_OFFLINE=1 or a key.'; }
+statusBanner(s => {
+  if (s.mode === 'none') $('banner').textContent += ' The Quick gap list (v1) needs DEMO_OFFLINE=1 or a key.';
   $('sample').hidden = !s.samples.length;
-}).catch(() => {});
+});
 
-// ---------- v2: cases ----------
+// ---------- cases ----------
 let cases = {}, current = null, roundIx = 0;
 getJSON('/v2/cases').then(j => {
   const sel = $('case');
   j.cases.forEach(c => {
     cases[c.case_id] = c;
-    const o = el('option', c.case_id + ' - ' + c.applicant + ' (' + (LANG[c.preferred_language] || c.preferred_language) + ')' + (c.followup_available ? ' - has return visit' : ''));
+    const o = el('option', c.case_id + ' - ' + c.applicant + ' (' + langName(c.preferred_language) + ')' + (c.followup_available ? ' - has return visit' : ''));
     o.value = c.case_id; sel.appendChild(o);
   });
   deepLink();
 }).catch(e => $('v2err').textContent = 'Could not load cases: ' + e.message);
+loadQueue(); loadSessions();
 
-// Deep links for demos: ?case=C12&lang=ceb&view=officer|audit&visit=1 (each load opens a new case)
+// Deep links for demos: ?open=<engine case id> reviews an existing case (the Borrower view links back here);
+// ?case=C12&lang=ceb&view=audit|metrics|v1&visit=1 opens a new case (and runs its sample return visit).
 async function deepLink() {
   const q = new URLSearchParams(location.search);
   const view = q.get('view'); if (view) { const t = document.querySelector('.tabs button[data-view="' + view + '"]'); if (t) t.click(); }
+  if (q.get('open')) { await loadEngineCase(q.get('open')); return; }
   const id = q.get('case'); if (!id || !cases[id]) return;
   $('case').value = id; if (q.get('lang')) $('lang').value = q.get('lang');
   await startCase(id);
-  if (q.get('visit') === '1' && cases[id].followup_available) await sendVisit(true);
+  if (q.get('visit') === '1' && cases[id].followup_available && current) {
+    const fd = new FormData(); fd.append('use_samples', '1');
+    try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/documents', { method: 'POST', body: fd })); }
+    catch (e) { $('v2err').textContent = e.message; }
+  }
 }
 
-function busy(on) { ['run', 'simulate', 'sendVisit'].forEach(id => $(id).disabled = on); }
-
-// Cases are stateful (case_engine): opening one starts an audit log; visits add to it.
+// Cases are stateful (case_engine): opening one starts a Case timeline; visits add to it.
 async function startCase(caseId) {
-  $('v2err').textContent = ''; busy(true);
+  $('v2err').textContent = ''; $('run').disabled = true;
   try {
     const lang = $('lang').value;
     const body = { sample_case: caseId }; if (lang) body.language = lang;
-    const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    show(j);
+    show(await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+    reveal();
   } catch (e) { $('v2err').textContent = e.message; }
-  finally { busy(false); }
+  finally { $('run').disabled = false; }
 }
 $('run').onclick = () => startCase($('case').value);
 
 async function loadEngineCase(id) {
   $('v2err').textContent = '';
-  try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(id))); }
+  try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(id))); reveal(); }
   catch (e) { $('v2err').textContent = e.message; }
 }
+// bring the opened Loan file into view (the queues above it are long on a phone)
+function reveal() { if (activeView === 'officer') $('lf').scrollIntoView({ block: 'start' }); }
 
 const viewed = new Set();  // log each (case, visit) once per page load
 async function logOfficerView() {
@@ -415,7 +351,7 @@ async function loadSessions() {
   const tb = $('sessions');
   try {
     const j = await getJSON('/v2/engine/cases'); tb.replaceChildren();
-    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'None yet. Open a case from the picker or the queue below.', 'note').colSpan = 7; tb.appendChild(tr); return; }
+    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'None yet. Open a case from the picker or the intake queue.', 'note').colSpan = 7; tb.appendChild(tr); return; }
     j.cases.slice().reverse().forEach(c => {
       const tr = el('tr', null, 'pick'); tr.tabIndex = 0;
       cell(tr, c.case_id); cell(tr, c.applicant); const td = el('td'); td.appendChild(pill(c.status)); tr.appendChild(td);
@@ -438,13 +374,13 @@ async function loadAudit() {
     const head = $('auditHead'); head.replaceChildren();
     head.appendChild(document.createTextNode('Case ' + j.case_id + ' · ' + j.total + ' events · '));
     head.appendChild(el('span', j.verified ? 'hash chain verified' : 'CHAIN BROKEN: ' + j.problems.join('; '), 'pill ' + (j.verified ? 'present' : 'missing')));
-    head.appendChild(document.createTextNode(' · officer decision: ' + current.officer_decision.replace(/_/g, ' ') + ' (made by a person, never by RuriBot)'));
+    head.appendChild(document.createTextNode(' · Officer decision: ' + current.officer_decision.replace(/_/g, ' ') + ' (made by a person, never by RuriBot)'));
     const sel = $('auditKind');
     if (sel.options.length === 1) ['case_opened', 'documents_submitted', 'lookup', 'extraction', 'check', 'gap', 'flag', 'status_changed',
       'borrower_message', 'loan_file_assembled', 'officer_viewed', 'officer_decision', 'borrower_reply', 'reply_interpreted', 'plan', 'plan_outcome', 'officer_search'].forEach(k => { const o = el('option', k.replace(/_/g, ' ')); o.value = k; sel.appendChild(o); });
     const tb = $('auditRows'); tb.replaceChildren();
     j.events.forEach(e => {
-      const tr = el('tr', null, 'pick');
+      const tr = el('tr', null, 'pick'); tr.tabIndex = 0;
       cell(tr, String(e.seq)); cell(tr, e.at.slice(11, 23)); cell(tr, String(e.visit)); cell(tr, e.actor);
       cell(tr, e.kind.replace(/_/g, ' ')); cell(tr, e.source);
       const c = el('td'); c.appendChild(chips(e.citations.slice(0, 6))); if (e.citations.length > 6) c.appendChild(el('span', ' +' + (e.citations.length - 6) + ' more', 'note')); tr.appendChild(c);
@@ -452,52 +388,15 @@ async function loadAudit() {
       const detail = el('tr'); detail.hidden = true; const td = el('td'); td.colSpan = 8;
       const p = Object.assign({}, e.payload); if (p.loan_file) p.loan_file = '(loan file, sha256 ' + p.loan_file_sha256 + ')'; delete p.loan_file_markdown;
       td.appendChild(el('pre', JSON.stringify({ prev_hash: e.prev_hash, hash: e.hash, payload: p }, null, 2))); detail.appendChild(td);
-      tr.onclick = () => detail.hidden = !detail.hidden;
+      const toggle = () => detail.hidden = !detail.hidden;
+      tr.onclick = toggle; tr.onkeydown = ev => { if (ev.key === 'Enter') toggle(); };
       tb.appendChild(tr); tb.appendChild(detail);
     });
-  } catch (e) { $('auditHead').textContent = 'Could not load audit log: ' + e.message; }
+  } catch (e) { $('auditHead').textContent = 'Could not load the Case timeline: ' + e.message; }
 }
 $('auditKind').onchange = loadAudit;
 $('auditRefresh').onclick = loadAudit;
 $('toAudit').onclick = () => document.querySelector('.tabs button[data-view="audit"]').click();
-
-async function sendVisit(useSamples) {
-  if (!current) return;
-  $('v2err').textContent = '';
-  const fd = new FormData();
-  if (useSamples) fd.append('use_samples', '1');
-  else {
-    const fl = $('visitFiles').files;
-    if (!fl.length) { $('v2err').textContent = 'Choose at least one document for the return visit.'; return; }
-    [...fl].forEach(f => fd.append('files', f));
-  }
-  busy(true);
-  try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/documents', { method: 'POST', body: fd })); }
-  catch (e) { $('v2err').textContent = e.message; }
-  finally { busy(false); $('visitFiles').value = ''; }
-}
-$('simulate').onclick = () => sendVisit(true);
-
-// ---------- borrower chat replies ----------
-['Dadalhin ko po bukas lahat.', 'Wala po akong GCash, pero dadalhin ko ang resibo ng buyer.', 'I already sent the clearance last week.',
- 'Wala koy RSBSA. Unsa akong buhaton?', 'Kailan po malalaman ang resulta?'].forEach(s => {
-  const b = el('button', s, 'alt small'); b.type = 'button'; b.onclick = () => { $('replyText').value = s; $('replyText').focus(); };
-  $('replySamples').appendChild(b);
-});
-$('sendReply').onclick = async () => {
-  if (!current) return;
-  const text = $('replyText').value.trim();
-  $('v2err').textContent = '';
-  if (!text) { $('v2err').textContent = 'Type a reply first.'; return; }
-  $('sendReply').disabled = true;
-  try {
-    show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }));
-    $('replyText').value = '';
-  } catch (e) { $('v2err').textContent = e.message; }
-  finally { $('sendReply').disabled = false; }
-};
-$('replyText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('sendReply').click(); } };
 
 const INTENT = { will_bring: 'will bring', already_sent: 'says already sent', does_not_have: 'does not have',
                  question: 'question', other: 'not recognised' };
@@ -545,7 +444,7 @@ async function searchPolicy() {
       det.ontoggle = () => { if (det.open && det.children.length === 1) fullText(det, h.passage_id); };
       d.appendChild(det); out.appendChild(d);
     });
-    if (current && who) out.appendChild(el('p', 'Logged to case ' + current.engine_case_id + ' as ' + who + '.', 'note'));
+    if (current && who) out.appendChild(el('p', 'Added to the Case timeline of ' + current.engine_case_id + ' as ' + who + '.', 'note'));
   } catch (e) { out.appendChild(el('p', 'Search failed: ' + e.message, 'err')); }
 }
 $('polGo').onclick = searchPolicy;
@@ -628,7 +527,7 @@ function renderLoop() {
   if (!j.open_needs.length) needs.appendChild(el('p', 'Nothing: every need from the last check is resolved.', 'note'));
   ['borrower', 'officer', 'agent'].forEach(o => {
     const list = j.open_needs.filter(n => n.owner === o); if (!list.length) return;
-    const p = el('div', OWNER[o] + ': ', 'note'); p.style.marginBottom = '4px';
+    const p = el('div', OWNER[o] + ': ', 'note loopneed');
     list.forEach(n => {
       p.appendChild(el('span', n.key.replace(/_/g, ' ') + ' · ' + n.kind.replace(/_/g, ' ') + ' [' + n.clauses.join(', ') + ']', 'chip'));
       (n.references || []).forEach(r => { const b = el('button', '§ ' + r, 'alt small'); b.type = 'button'; b.title = 'Read this manual passage';
@@ -644,9 +543,9 @@ function renderLoop() {
   const box = $('loopIters'); box.replaceChildren();
   j.plans.slice().reverse().forEach(p => {
     const pl = p.plan, o = p.outcome, d = el('details');
-    const s = el('summary', '#' + pl.iteration + ' · visit ' + p.visit + ' · ' + TRIGGER[pl.trigger] + ' → ' + (o ? NEXT[o.next] : 'not finished') +
-      (o && !o.followed ? ' · deviated from plan' : ''));
-    d.appendChild(s);
+    d.style.marginTop = '8px';
+    d.appendChild(el('summary', '#' + pl.iteration + ' · visit ' + p.visit + ' · ' + TRIGGER[pl.trigger] + ' → ' + (o ? NEXT[o.next] : 'not finished') +
+      (o && !o.followed ? ' · deviated from plan' : '')));
     d.appendChild(el('p', 'Plan: ' + pl.summary, 'note'));
     const tw = el('div', null, 'tablewrap'), t = el('table'), th = el('thead'), hr = el('tr');
     ['#', 'Tool', 'Target', 'Why', 'Cites'].forEach(h => hr.appendChild(el('th', h))); th.appendChild(hr); t.appendChild(th);
@@ -689,104 +588,26 @@ function renderReplies() {
     }
     if (rd.officer_reasons.length) d.appendChild(el('div', 'For the officer: ' + rd.officer_reasons.join('; '), 'note'));
     if (rd.note) d.appendChild(el('div', rd.note, 'note'));
-    if (x.answer) { const det = el('details'); det.appendChild(el('summary', 'Answer sent (' + (LANG[x.answer.language_used] || x.answer.language_used) + ')'));
+    if (x.answer) { const det = el('details'); det.appendChild(el('summary', 'Answer sent (' + langName(x.answer.language_used) + ')'));
       det.appendChild(el('pre', x.answer.text)); d.appendChild(det); }
     box.appendChild(d);
   });
 }
-$('sendVisit').onclick = () => sendVisit(false);
 
 function show(j) {
   current = j; roundIx = j.rounds.length - 1;
   $('case').value = j.case.case_id;
   $('readerNote').textContent = 'Case ' + j.engine_case_id + ' · reader: ' + j.reader + ' · messages: ' +
     (j.message_mode === 'live' ? 'Claude rewrite (validated)' : 'templates') + ' · as of ' + j.as_of +
-    ' · audit: ' + j.audit.events + ' events' + (j.audit.verified ? ', chain verified' : ', CHAIN BROKEN');
-  renderChat(j); renderOfficer();
+    ' · Case timeline: ' + j.audit.events + ' events' + (j.audit.verified ? ', chain verified' : ', CHAIN BROKEN');
+  $('toBorrower').href = '/borrower?case=' + encodeURIComponent(j.engine_case_id);
+  history.replaceState(null, '', '/?open=' + encodeURIComponent(j.engine_case_id));
+  renderOfficer();
   if (activeView === 'officer') { logOfficerView(); loadSessions(); }
   if (activeView === 'audit') loadAudit();
 }
 
-// ---------- borrower chat ----------
-function thumbs(caseId, names) {
-  const d = el('div', null, 'thumbs');
-  names.forEach(n => {
-    const f = el('figure');
-    if (!/^visit\d+_/.test(n)) { const img = document.createElement('img'); img.loading = 'lazy'; img.alt = n;
-      img.src = '/v2/cases/' + encodeURIComponent(caseId) + '/files/' + encodeURIComponent(n); f.appendChild(img); }
-    f.appendChild(el('figcaption', n)); d.appendChild(f);
-  });
-  return d;
-}
-function bubble(who, cls) { const b = el('div', null, 'bubble ' + cls); b.appendChild(el('div', who, 'who')); return b; }
-
-function renderChat(j) {
-  const chat = $('chat'); chat.replaceChildren();
-  const id = j.case.case_id;
-  j.rounds.forEach(r => {
-    const up = bubble(r.round === 1 ? 'Borrower · first visit' : 'Borrower · visit ' + r.round, 'borrower');
-    const names = r.round === 1 ? r.files : r.new_files;
-    up.appendChild(el('div', names.length + ' document(s) uploaded' + (r.superseded.length ? ' (replacing ' + r.superseded.join(', ') + ')' : '')));
-    up.appendChild(thumbs(id, names)); chat.appendChild(up);
-    const reply = bubble('Bank · ' + (r.message ? (LANG[r.message.language_used] || r.message.language_used) + (r.message.generator === 'template' ? '' : ' · ' + r.message.generator) : 'loan file status'), 'bank');
-    if (r.message) {
-      reply.appendChild(el('pre', r.message.text));
-      if (r.message.needs_translation_review)
-        reply.appendChild(el('p', 'Sent in ' + LANG[r.message.language_used] + ': no ' + LANG[r.message.language_requested] + ' template offline. Needs translation review.', 'note'));
-    } else {
-      reply.appendChild(el('div', 'Nothing more needed from the borrower. The complete file goes to a loan officer for review.'));
-    }
-    const st = el('div', 'Case status: '); st.appendChild(pill(r.status)); st.className = 'note'; reply.appendChild(st);
-    chat.appendChild(reply);
-    const later = j.officer_actions.filter(a => a.visit === r.round).map(a => ({ seq: a.seq, a }))
-      .concat(j.replies.filter(x => x.visit === r.round).map(x => ({ seq: x.seq, x })))
-      .sort((p, q) => p.seq - q.seq);
-    later.forEach(({ a, x }) => {
-      if (x) {
-        const b = bubble('Borrower · reply ' + x.reply_id + (x.channel === 'sms' ? ' (SMS)' : ''), 'borrower');
-        b.appendChild(el('div', x.text)); chat.appendChild(b);
-        if (x.answer) {
-          const ans = bubble('Bank · ' + (LANG[x.answer.language_used] || x.answer.language_used) +
-            (x.reading && x.reading.needs_officer ? ' · passed to a loan officer' : ''), 'bank');
-          ans.appendChild(el('pre', x.answer.text));
-          if (x.answer.needs_translation_review)
-            ans.appendChild(el('p', 'Sent in ' + LANG[x.answer.language_used] + ': no ' + LANG[x.answer.language_requested] + ' template. Needs translation review.', 'note'));
-          chat.appendChild(ans);
-        }
-        return;
-      }
-      if (a.message) {  // an officer's request reaches the borrower as a cited message; the reason stays internal
-        const b = bubble('Bank · loan officer request · ' + (LANG[a.message.language_used] || a.message.language_used), 'bank');
-        b.appendChild(el('pre', a.message.text));
-        if (a.message.needs_translation_review)
-          b.appendChild(el('p', 'Sent in ' + LANG[a.message.language_used] + ': no ' + LANG[a.message.language_requested] + ' template offline. Needs translation review.', 'note'));
-        chat.appendChild(b);
-      } else if (a.decision !== 'more_info_requested') {
-        const b = bubble('Bank', 'bank');
-        b.appendChild(el('div', 'A loan officer has reviewed your complete file. The bank will contact you about the result.'));
-        chat.appendChild(b);
-      }
-    });
-  });
-  const last = j.rounds[j.rounds.length - 1];
-  // another visit is possible while anything is outstanding, until an officer closes the case
-  $('visit').hidden = !(last.message || j.open_request) || j.officer_decision !== 'pending';
-  $('replyBox').hidden = false;
-  $('simulate').hidden = !(j.case.followup_available && j.rounds.length === 1);
-  const fu = $('fuLinks'); fu.replaceChildren();
-  if (j.case.followup_available) getJSON('/v2/cases/' + encodeURIComponent(id)).then(c => c.followup_files.forEach(n => {
-    const a = el('a', n); a.href = '/v2/cases/' + encodeURIComponent(id) + '/files/' + encodeURIComponent(n); a.download = n; fu.appendChild(a); fu.appendChild(document.createTextNode(' '));
-  }));
-  else fu.textContent = 'none for this case.';
-  const tb = $('checklist'); tb.replaceChildren();
-  last.loan_file.document_matrix.forEach(row => {
-    const tr = el('tr'); cell(tr, row.label); const td = el('td'); td.appendChild(pill(row.status)); tr.appendChild(td);
-    cell(tr, row.file ? row.file + (row.reason ? ' - ' + row.reason : '') : (row.reason || '-')); tb.appendChild(tr);
-  });
-  $('checklistCard').hidden = false;
-}
-
-// ---------- officer review ----------
+// ---------- Case review ----------
 async function loadQueue() {
   const tb = $('queue');
   try {
@@ -813,13 +634,14 @@ function renderOfficer() {
   if (!current) return;
   const j = current, r = j.rounds[roundIx], lf = r.loan_file;
   $('lf').hidden = false;
-  $('lfTitle').textContent = 'Loan file ' + lf.case_id + ' - ' + j.case.applicant;
-  const rp = $('roundPick'); rp.replaceChildren();
+  $('lfTitle').textContent = 'Loan file ' + lf.case_id + ' · ' + j.case.applicant;
+  const rp = $('roundPick'); rp.replaceChildren(); rp.hidden = j.rounds.length < 2;
   if (j.rounds.length > 1) j.rounds.forEach((x, i) => {
-    const b = el('button', 'Visit ' + x.round, i === roundIx ? '' : 'alt');
-    b.onclick = () => { roundIx = i; renderOfficer(); }; rp.appendChild(b); rp.appendChild(document.createTextNode(' '));
+    const b = el('button', 'Visit ' + x.round, i === roundIx ? 'small' : 'alt small'); b.type = 'button';
+    b.setAttribute('aria-pressed', i === roundIx);
+    b.onclick = () => { roundIx = i; renderOfficer(); }; rp.appendChild(b);
   });
-  const meta = $('lfMeta'); meta.replaceChildren(document.createTextNode('Status '), pill(lf.status),
+  const meta = $('lfMeta'); meta.replaceChildren(document.createTextNode('Case status '), pill(lf.status),
     document.createTextNode(' · as of ' + lf.as_of + ' · policy v' + lf.policy_version + ' (' + lf.policy_sha256.slice(0, 12) + ') · reader ' + lf.reader + ' · prepared ' + lf.prepared_at));
   $('lfDecision').textContent = 'Officer decision: ' + j.officer_decision.replace(/_/g, ' ') + (j.open_request ? ' (more information requested)' : '') +
     '. RuriBot prepares this file; approval or decline is made by the loan officer, not by RuriBot.';
@@ -838,8 +660,9 @@ function renderOfficer() {
   if (!lf.flags.length) fl.appendChild(el('p', 'No flags raised.', 'note'));
   lf.flags.forEach(f => {
     const d = el('div', null, 'flag ' + f.kind);
-    d.appendChild(el('div', f.kind.replace(/_/g, ' ') + ' · ' + f.clause + ' · needs officer verification', 'k'));
-    d.appendChild(el('div', f.rule_label + ' - ' + f.subject, null)).style.fontWeight = '600';
+    const k = el('div', null, 'k note'); k.appendChild(el('span', f.kind.replace(/_/g, ' '), 'pill ' + (f.kind === 'tamper' ? 'missing' : 'problem')));
+    k.appendChild(document.createTextNode(f.clause + ' · needs officer verification')); d.appendChild(k);
+    d.appendChild(el('div', f.rule_label + ' - ' + f.subject, null)).style.fontWeight = '700';
     d.appendChild(el('div', f.detail));
     const ev = el('div', 'Evidence: ', 'note'); ev.appendChild(chips(f.evidence)); d.appendChild(ev);
     fl.appendChild(d);
@@ -848,9 +671,11 @@ function renderOfficer() {
   if (lf.not_checked.length) { nc.appendChild(el('h3', 'Not checked (needs officer review)')); const ul = el('ul', null, 'cited'); cited(lf.not_checked, ul); nc.appendChild(ul); }
   const fo = $('lfFollow'); fo.replaceChildren();
   if (r.message) {
-    fo.appendChild(el('p', 'Sent in ' + (LANG[r.message.language_used] || r.message.language_used) + ' (' + r.message.generator + '), ' + r.message.items.length + ' item(s). '));
+    fo.appendChild(el('p', 'Sent in ' + langName(r.message.language_used) + ' (' + r.message.generator + '), ' + r.message.items.length + ' item(s). '));
     fo.lastChild.appendChild(chips(r.message.citations));
     fo.appendChild(el('pre', r.message.text));
+    if (r.message.needs_translation_review)
+      fo.appendChild(el('p', 'Sent in ' + langName(r.message.language_used) + ': no ' + langName(r.message.language_requested) + ' template offline. Needs translation review.', 'note'));
   } else fo.appendChild(el('p', 'Nothing outstanding from the borrower.', 'note'));
   renderReplies();
   renderLoop();
@@ -861,19 +686,19 @@ function renderOfficer() {
   const hist = j.status_history.map(h => 'visit ' + h[0] + ': ' + h[1].replace(/_/g, ' ') + ' -> ' + h[2].replace(/_/g, ' ')).join('; ');
   const views = j.officer_views.map(v => v.officer + ' (visit ' + v.visit + ', ' + v.at.slice(11, 19) + ')').join(', ') || 'none yet';
   $('lfAudit').textContent = 'Case ' + j.engine_case_id + ' · status history: ' + hist + ' · opened by: ' + views +
-    ' · audit log: ' + j.audit.events + ' events, ' + (j.audit.verified ? 'hash chain verified' : 'CHAIN BROKEN');
+    ' · Case timeline: ' + j.audit.events + ' events, ' + (j.audit.verified ? 'hash chain verified' : 'CHAIN BROKEN');
 }
 
-// ---------- officer action: a person records their decision on the file they opened ----------
+// ---------- Officer decision: a person records their decision on the file they opened ----------
 const ACT = { approved: 'Approved', declined: 'Declined', more_info_requested: 'More info requested' };
 let actFor = null;  // loan-file hash the form was built for: keep the officer's input across re-renders
 function actChoice() { const s = document.querySelector('input[name=act]:checked'); return s ? s.value : null; }
 function actHint() {
   const c = actChoice(), last = current.rounds[current.rounds.length - 1];
   $('actItems').hidden = c !== 'more_info_requested';
-  $('actReasonHint').textContent = c === 'declined' || c === 'more_info_requested' ? '(required; logged in the audit trail)'
+  $('actReasonHint').textContent = c === 'declined' || c === 'more_info_requested' ? '(required; added to the Case timeline)'
     : c === 'approved' && last.status !== 'ready_for_review' ? '(required: this file is ' + last.status.replace(/_/g, ' ') + ')'
-    : '(optional; logged in the audit trail)';
+    : '(optional; added to the Case timeline)';
   $('actSubmit').textContent = c === 'more_info_requested' ? 'Send request to borrower' : 'Record decision';
 }
 document.querySelectorAll('input[name=act]').forEach(r => r.onchange = actHint);
@@ -887,8 +712,8 @@ function renderAction() {
     : j.open_request
       ? 'More information was requested on visit ' + j.open_request.visit + '. Waiting for the borrower; their documents start a new visit, which RuriBot checks again before it comes back here.'
       : !onLatest
-        ? 'You are viewing visit ' + j.rounds[roundIx].round + '. A decision applies to the latest loan file (visit ' + last.round + ').'
-        : 'Recorded against loan file visit ' + last.round + ' (sha256 ' + last.loan_file_sha256.slice(0, 12) + '), under your officer name. RuriBot does not make or suggest this decision.';
+        ? 'You are viewing visit ' + j.rounds[roundIx].round + '. A decision applies to the latest Loan file (visit ' + last.round + ').'
+        : 'Recorded against Loan file visit ' + last.round + ' (sha256 ' + last.loan_file_sha256.slice(0, 12) + '), under your officer name. RuriBot does not make or suggest this decision.';
   if (actFor !== last.loan_file_sha256) {
     actFor = last.loan_file_sha256;
     document.querySelectorAll('input[name=act]').forEach(r => r.checked = false);
@@ -906,11 +731,11 @@ function renderAction() {
   if (j.officer_actions.length) h.appendChild(el('h3', 'Officer decisions on this case'));
   j.officer_actions.slice().reverse().forEach(a => {
     const d = el('div', null, 'act ' + a.decision);
-    d.appendChild(el('div', ACT[a.decision], a.decision)).style.fontWeight = '600';
+    d.appendChild(el('div', ACT[a.decision], a.decision)).style.fontWeight = '700';
     d.appendChild(el('div', a.officer + ' · visit ' + a.visit + ' · ' + a.at.replace('T', ' ').slice(0, 19) + ' · file was ' + a.status.replace(/_/g, ' '), 'note'));
     if (a.reason) d.appendChild(el('div', 'Reason: ' + a.reason));
     if (a.items.length) { const it = el('div', 'Requested: ', 'note'); a.items.forEach(i => it.appendChild(el('span', i.replace(/_/g, ' '), 'chip'))); d.appendChild(it); }
-    if (a.message) { const det = el('details'); det.appendChild(el('summary', 'Message sent to borrower (' + (LANG[a.message.language_used] || a.message.language_used) + ')')); det.appendChild(el('pre', a.message.text)); d.appendChild(det); }
+    if (a.message) { const det = el('details'); det.appendChild(el('summary', 'Message sent to borrower (' + langName(a.message.language_used) + ')')); det.appendChild(el('pre', a.message.text)); d.appendChild(det); }
     h.appendChild(d);
   });
 }
@@ -926,7 +751,7 @@ $('actSubmit').onclick = async () => {
   if (choice === 'more_info_requested' && !items.length) { $('actErr').textContent = 'Tick at least one item to request.'; return; }
   if (!reason && (choice !== 'approved' || last.status !== 'ready_for_review')) { $('actErr').textContent = 'Give a reason.'; return; }
   if (choice !== 'more_info_requested' &&
-      !confirm(ACT[choice] + ': ' + current.case.applicant + ' (' + current.engine_case_id + ').\n\nThis closes the case and is written to the audit log permanently.')) return;
+      !confirm(ACT[choice] + ': ' + current.case.applicant + ' (' + current.engine_case_id + ').\n\nThis closes the case and is written to the Case timeline permanently.')) return;
   const base = '/v2/engine/cases/' + encodeURIComponent(current.engine_case_id);
   const post = (path, body) => getJSON(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   $('actSubmit').disabled = true;
@@ -945,7 +770,7 @@ $('copyMd').onclick = async () => {
   const md = current.rounds[roundIx].loan_file_markdown;
   try { await navigator.clipboard.writeText(md); $('copyMd').textContent = 'Copied'; }
   catch { $('copyMd').textContent = 'Copy failed'; }
-  setTimeout(() => $('copyMd').textContent = 'Copy loan file (Markdown)', 1800);
+  setTimeout(() => $('copyMd').textContent = 'Copy Loan file (Markdown)', 1800);
 };
 
 // ---------- v1 gap list (unchanged behaviour) ----------

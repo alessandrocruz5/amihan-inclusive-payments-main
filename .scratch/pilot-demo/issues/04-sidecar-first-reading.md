@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] With an API key set, opening any of the 20 synthetic Cases makes no model call and produces the same Loan files as offline mode
-- [ ] An upload whose bytes do not match a sample is read live when a key is set, and reported unreadable offline (as today)
-- [ ] The Case timeline records which Reader (sidecar or live) read each document
-- [ ] Tested through the HTTP API with the live reader stubbed so no real API call is made
+- [x] With an API key set, opening any of the 20 synthetic Cases makes no model call and produces the same Loan files as offline mode
+- [x] An upload whose bytes do not match a sample is read live when a key is set, and reported unreadable offline (as today)
+- [x] The Case timeline records which Reader (sidecar or live) read each document
+- [x] Tested through the HTTP API with the live reader stubbed so no real API call is made

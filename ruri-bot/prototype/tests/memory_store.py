@@ -3,6 +3,7 @@ the CaseStore interface, not on files."""
 import copy
 import tempfile
 import threading
+from datetime import datetime, timezone
 from pathlib import Path
 
 from case_store import CASE_ID_RE, GENESIS, CaseExistsError, Head, StaleHeadError
@@ -13,6 +14,7 @@ class MemoryCaseStore:
         self.rows: dict[str, list[dict]] = {}
         self.heads: dict[str, Head] = {}
         self.extractions: dict[tuple[str, str], str] = {}
+        self.created: dict[str, datetime] = {}
         self._uploads = Path(tempfile.mkdtemp(prefix="ruribot_mem_uploads_"))
         self._lock = threading.Lock()
 
@@ -26,6 +28,16 @@ class MemoryCaseStore:
         if case_id in self.rows:
             raise CaseExistsError(case_id)
         self.rows[case_id], self.heads[case_id] = [], Head(0, GENESIS)
+        self.created[case_id] = datetime.now(timezone.utc)
+
+    def purge_created_before(self, cutoff):
+        with self._lock:
+            gone = sorted(c for c, at in self.created.items() if at < cutoff)
+            for c in gone:
+                del self.rows[c], self.heads[c], self.created[c]
+                for k in [k for k in self.extractions if k[0] == c]:
+                    del self.extractions[k]
+            return gone
 
     def append(self, case_id, event, expected_prev_hash):
         with self._lock:

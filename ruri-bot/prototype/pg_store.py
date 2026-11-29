@@ -14,6 +14,7 @@ schema_migrations. Run them with `python pg_store.py migrate` (uses DATABASE_URL
 from __future__ import annotations
 
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -193,6 +194,22 @@ class PostgresCaseStore:
         row = self._conn().execute("SELECT body FROM case_extractions WHERE case_id = %s AND key = %s",
                                    (case_id, key)).fetchone()
         return row[0] if row else None
+
+    def purge_created_before(self, cutoff) -> list[str]:
+        """One transaction: lock the old Cases' rows (skipping any another process holds, e.g. an
+        append in progress; they go next time), then delete their extractions, events and rows."""
+        c = self._conn()
+        with c.transaction():
+            ids = [r[0] for r in c.execute(
+                "SELECT case_id FROM cases WHERE created_at < %s ORDER BY case_id FOR UPDATE SKIP LOCKED", (cutoff,))]
+            if ids:
+                c.execute("DELETE FROM case_extractions WHERE case_id = ANY(%s)", (ids,))
+                c.execute("DELETE FROM case_events WHERE case_id = ANY(%s)", (ids,))
+                c.execute("DELETE FROM cases WHERE case_id = ANY(%s)", (ids,))
+        if self._uploads is not None:
+            for cid in ids:
+                shutil.rmtree(self._uploads / cid, ignore_errors=True)
+        return ids
 
     def upload_dir(self, case_id: str) -> Path:
         """A per-process temporary directory: uploads are never stored in the database."""

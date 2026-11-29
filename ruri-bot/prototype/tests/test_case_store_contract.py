@@ -228,6 +228,38 @@ def test_concurrent_appends_to_one_case_cannot_both_succeed(kit):
     assert case_store.verify_chain(s, "C12-aaaa1111") == (True, [])
 
 
+def test_purge_removes_cases_opened_before_the_cutoff_and_leaves_the_rest_verifiable(kit):
+    import time
+    from datetime import datetime, timezone
+    s = kit.store
+    for cid in ("C13-old00001", "C13-old00002"):
+        s.create(cid, {})
+        for n in range(3):
+            _append(s, cid, n)
+        s.save_extraction(cid, "abc_offline", '{"doc_type":"x"}')
+    time.sleep(0.05)
+    cutoff = datetime.now(timezone.utc)
+    time.sleep(0.05)
+    s.create("C14-new00001", {})
+    for n in range(3):
+        _append(s, "C14-new00001", n)
+    s.save_extraction("C14-new00001", "abc_offline", '{"doc_type":"y"}')
+
+    assert sorted(s.purge_created_before(cutoff)) == ["C13-old00001", "C13-old00002"]
+
+    assert s.list_case_ids() == ["C14-new00001"]
+    for cid in ("C13-old00001", "C13-old00002"):
+        assert not s.exists(cid)
+        with pytest.raises(KeyError):
+            s.events(cid)
+    assert case_store.verify_chain(s, "C14-new00001") == (True, [])
+    assert s.load_extraction("C14-new00001", "abc_offline") == '{"doc_type":"y"}'
+    assert s.purge_created_before(cutoff) == []  # nothing left to purge
+    # a purged id is free again, and starts a fresh timeline with no extractions left behind
+    s.create("C13-old00001", {})
+    assert s.events("C13-old00001") == [] and s.load_extraction("C13-old00001", "abc_offline") is None
+
+
 def test_from_env_selects_the_file_store_by_default(monkeypatch, tmp_path):
     monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
     s = case_store.from_env()

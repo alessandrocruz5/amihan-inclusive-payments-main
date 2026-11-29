@@ -24,11 +24,15 @@ import hashlib
 import json
 import os
 import re
+import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Optional, Protocol, runtime_checkable
 
 BASE = Path(__file__).parent
 GENESIS = "0" * 64
+RETENTION_ENV = "CASE_RETENTION_DAYS"
+DEFAULT_RETENTION_DAYS = 30
 CASE_ID_RE = re.compile(r"[A-Za-z0-9-]{3,64}")
 
 
@@ -93,6 +97,27 @@ class CaseStore(Protocol):
     def upload_dir(self, case_id: str) -> Path:
         """A local directory for copies of a Case's uploaded documents (not the timeline)."""
 
+    # Retention: synthetic Case data must not grow without bound.
+    def purge_created_before(self, cutoff: datetime) -> list[str]:
+        """Delete every Case created before `cutoff` (timezone-aware) with all its events,
+        extractions and uploaded copies; return their ids. Whole Cases only: no remaining Case's
+        events change, so every remaining timeline still verifies."""
+
+
+def retention_cutoff(now: Optional[datetime] = None) -> Optional[datetime]:
+    """now - CASE_RETENTION_DAYS (default 30; fractions allowed). None when CASE_RETENTION_DAYS is
+    "off" (keep everything). A malformed or negative value falls back to the default."""
+    raw = (os.environ.get(RETENTION_ENV) or "").strip().lower()
+    if raw == "off":
+        return None
+    try:
+        days = float(raw) if raw else DEFAULT_RETENTION_DAYS
+    except ValueError:
+        days = DEFAULT_RETENTION_DAYS
+    if not days >= 0:
+        days = DEFAULT_RETENTION_DAYS
+    return (now or datetime.now(timezone.utc)) - timedelta(days=days)
+
 
 def verify_chain(store: CaseStore, case_id: str) -> tuple[bool, list[str]]:
     """Recompute the hash chain from the stored events and compare with the recorded head."""
@@ -151,6 +176,8 @@ class FileCaseStore:
         if self.exists(case_id):
             raise CaseExistsError(f"case {case_id!r} exists")
         self._dir(case_id).mkdir(parents=True, exist_ok=True)
+        (self._dir(case_id) / "created.json").write_text(
+            json.dumps({"created_at": datetime.now(timezone.utc).isoformat()}))
         self._log(case_id).touch()
 
     def exists(self, case_id: str) -> bool:
@@ -210,6 +237,35 @@ class FileCaseStore:
 
     def upload_dir(self, case_id: str) -> Path:
         return self._dir(case_id) / "files"
+
+    def _created_at(self, case_id: str) -> datetime:
+        """created.json; for a Case written before it existed, its first event's time, else the
+        log file's modification time."""
+        d = self._dir(case_id)
+        try:
+            return datetime.fromisoformat(json.loads((d / "created.json").read_text())["created_at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        try:
+            first = next((line for line in self._log(case_id).read_text(encoding="utf-8").splitlines() if line.strip()), None)
+            if first:
+                return datetime.fromisoformat(json.loads(first)["at"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return datetime.fromtimestamp(self._log(case_id).stat().st_mtime, timezone.utc)
+
+    def purge_created_before(self, cutoff: datetime) -> list[str]:
+        purged = []
+        for case_id in self.list_case_ids():
+            try:
+                if self._created_at(case_id) >= cutoff:
+                    continue
+                with self._locked(case_id):  # waits for an append in progress
+                    shutil.rmtree(self._dir(case_id))
+            except (OSError, KeyError):
+                continue  # gone already, or unreadable: try again next time
+            purged.append(case_id)
+        return purged
 
 
 # ---------- selection ----------

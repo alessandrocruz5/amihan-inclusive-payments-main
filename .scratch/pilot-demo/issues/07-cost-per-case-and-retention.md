@@ -4,9 +4,9 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Each live read records its token usage and estimated cost on the Case timeline
-- [ ] Case metrics and the CSV export include cost per Case (zero for sidecar-only Cases)
-- [ ] Cases older than 30 days, with their events, are purged opportunistically; the purge itself does not break any remaining Case's chain verification
-- [ ] Tested via the metrics endpoints and the store contract
+- [x] Each live read records its token usage and estimated cost on the Case timeline
+- [x] Case metrics and the CSV export include cost per Case (zero for sidecar-only Cases)
+- [x] Cases older than 30 days, with their events, are purged opportunistically; the purge itself does not break any remaining Case's chain verification
+- [x] Tested via the metrics endpoints and the store contract

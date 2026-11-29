@@ -39,14 +39,15 @@ the bank's cited answer (a "borrower_message"). Replies never change the loan fi
 only documents do. Anything the agent cannot answer from policy is marked for a loan officer.
 
 
-Storage: CASE_STORE_DIR, default ruri-bot/prototype/.case_store/ (git-ignored by its own
-.gitignore). Synthetic data only. Not a production audit store: Neon is the plan for that.
+Storage: every timeline read and write goes through a CaseStore (case_store.py). The default is
+the file store under CASE_STORE_DIR, default ruri-bot/prototype/.case_store/ (git-ignored by its
+own .gitignore). Synthetic data only. The file store is not a production audit store: Neon is the
+plan for that.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 import shutil
 import threading
@@ -65,11 +66,13 @@ import planner
 import process
 import replies
 import solution
+import case_store
+from case_store import CaseStore
 from lookup import PH_TZ, Timeline
 
 BASE = Path(__file__).parent
 SAMPLES_20 = BASE / "samples_20"
-GENESIS = "0" * 64
+GENESIS = case_store.GENESIS
 
 CASE_STATUSES = ("open", "incomplete", "flagged", "ready_for_review")  # agent statuses: no decision states, by design
 EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "check", "gap", "flag",
@@ -195,12 +198,8 @@ def _loop_metrics(plans: list[dict], open_needs) -> dict:
             "plans_not_followed": sum(1 for o in outs if not o["followed"]),
             "processing_ms": sum(o["elapsed_ms"] for o in outs)}
 
-def _canon(obj) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
-
-
-def _sha(obj) -> str:
-    return hashlib.sha256(_canon(obj).encode()).hexdigest()
+_canon = case_store.canon
+_sha = case_store.sha
 
 
 def _strings(obj):
@@ -225,43 +224,28 @@ def sample_sidecar_index() -> dict[str, Path]:
 
 
 def default_store() -> Path:
-    return Path(os.environ.get("CASE_STORE_DIR") or (BASE / ".case_store"))
+    """Root of the default file store (CASE_STORE_DIR, else .case_store/)."""
+    return case_store.default_file_root()
 
 
 # ---------- the engine ----------
 
 class CaseEngine:
-    def __init__(self, store_dir: Optional[Path] = None):
-        self.root = Path(store_dir or default_store())
-        self.root.mkdir(parents=True, exist_ok=True)
-        gi = self.root / ".gitignore"
-        if not gi.exists():
-            gi.write_text("# audit logs of synthetic demo cases: never commit\n*\n")
+    def __init__(self, store: "CaseStore | Path | str | None" = None):
+        """`store` is a CaseStore, or a directory for a file store. None: case_store.from_env()."""
+        if store is None:
+            store = case_store.from_env()
+        elif isinstance(store, (str, Path)):
+            store = case_store.FileCaseStore(store)
+        self.store: CaseStore = store
         self._lock = threading.RLock()
 
-    # ----- storage -----
-    def _dir(self, case_id: str) -> Path:
-        if not re.fullmatch(r"[A-Za-z0-9-]{3,64}", case_id):
-            raise KeyError(f"bad case id {case_id!r}")
-        return self.root / case_id
-
-    def _log(self, case_id):
-        return self._dir(case_id) / "events.jsonl"
-
-    def _head(self, case_id):
-        return self._dir(case_id) / "head.json"
-
+    # ----- storage: every timeline read and write goes through self.store -----
     def exists(self, case_id: str) -> bool:
-        try:
-            return self._log(case_id).is_file()
-        except KeyError:
-            return False
+        return self.store.exists(case_id)
 
     def _read_raw(self, case_id: str) -> list[dict]:
-        p = self._log(case_id)
-        if not p.is_file():
-            raise KeyError(f"unknown case {case_id!r}")
-        return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return self.store.events(case_id)
 
     def events(self, case_id: str) -> tuple[Event, ...]:
         return tuple(Event.model_validate(e) for e in self._read_raw(case_id))
@@ -308,56 +292,28 @@ class CaseEngine:
         payload = payload or {}
         self._guard(kind, payload, citations, actor)
         with self._lock:
-            head = self._head(case_id)
-            seq, prev = (0, GENESIS)
-            if head.is_file():
-                h = json.loads(head.read_text())
-                seq, prev = h["seq"], h["hash"]
-            body = {"seq": seq + 1, "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
-                    "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
-                    "citations": list(dict.fromkeys(citations)), "payload": payload, "prev_hash": prev}
-            body["hash"] = _sha(body)
+            head = self.store.head(case_id)
+            body = case_store.chain_event(head, {
+                "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
+                "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
+                "citations": list(dict.fromkeys(citations)), "payload": payload})
             ev = Event.model_validate(body)  # validate before writing
-            self._dir(case_id).mkdir(parents=True, exist_ok=True)
-            with self._log(case_id).open("a", encoding="utf-8") as f:
-                f.write(_canon(body) + "\n")
-            head.write_text(json.dumps({"seq": ev.seq, "hash": ev.hash}))
+            try:
+                self.store.append(case_id, body, expected_prev_hash=head.hash)
+            except case_store.StaleHeadError as e:
+                raise CaseConflictError(f"case {case_id} changed while this step ran; try again") from e
             return ev
 
     def verify(self, case_id: str) -> tuple[bool, list[str]]:
-        """Recompute the hash chain and compare with the head file."""
-        problems, prev = [], GENESIS
-        try:
-            raw = self._read_raw(case_id)
-        except (KeyError, json.JSONDecodeError) as e:
-            return False, [f"cannot read log: {e}"]
-        for i, e in enumerate(raw, start=1):
-            body = {k: v for k, v in e.items() if k != "hash"}
-            if e.get("seq") != i:
-                problems.append(f"event {i}: seq {e.get('seq')}")
-            if e.get("prev_hash") != prev:
-                problems.append(f"event {i}: chain broken (prev_hash)")
-            if _sha(body) != e.get("hash"):
-                problems.append(f"event {i}: content changed (hash mismatch)")
-            prev = e.get("hash")
-        head = self._head(case_id)
-        h = json.loads(head.read_text()) if head.is_file() else {}
-        if h.get("seq") != len(raw) or h.get("hash") != prev:
-            problems.append(f"head says seq {h.get('seq')}, log has {len(raw)} events: log truncated or head altered")
-        return not problems, problems
+        """Recompute the hash chain and compare with the recorded chain head."""
+        return case_store.verify_chain(self.store, case_id)
 
     # ----- extraction cache: lets the planner reuse a reading instead of reading a file again -----
-    # The full extraction lives in <case>/extractions/, outside the log; the extraction event stores
+    # The full extraction lives in the store's extraction cache, outside the log; the extraction event stores
     # its sha256, so a cached reading is only reused if it still matches what the log recorded.
-    def _ext_path(self, case_id: str, file_sha: str, reader: str) -> Path:
-        return self._dir(case_id) / "extractions" / f"{file_sha}_{reader}.json"
-
     def _store_extraction(self, case_id: str, doc: process.ExtractedDocument, file_sha: str, reader: str) -> str:
         body = _canon({k: v for k, v in doc.model_dump(mode="json").items() if k != "file"})
-        p = self._ext_path(case_id, file_sha, reader)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        if not p.is_file() or p.read_text(encoding="utf-8") != body:
-            p.write_text(body, encoding="utf-8")
+        self.store.save_extraction(case_id, f"{file_sha}_{reader}", body)
         return hashlib.sha256(body.encode()).hexdigest()
 
     def _extraction_index(self, case_id: str) -> dict[tuple[str, str], dict]:
@@ -370,10 +326,9 @@ class CaseEngine:
         return idx
 
     def _load_extraction(self, case_id: str, file_sha: str, reader: str, hit: dict) -> Optional[process.ExtractedDocument]:
-        p = self._ext_path(case_id, file_sha, reader)
-        if not p.is_file():
+        body = self.store.load_extraction(case_id, f"{file_sha}_{reader}")
+        if body is None:
             return None
-        body = p.read_text(encoding="utf-8")
         if hashlib.sha256(body.encode()).hexdigest() != hit["extraction_sha256"]:
             return None  # changed since it was logged: read the file again
         return process.ExtractedDocument.model_validate({**json.loads(body), "file": "cached"})
@@ -501,6 +456,9 @@ class CaseEngine:
         as_of = date.fromisoformat(json.loads((SAMPLES_20 / "cases.json").read_text())["as_of"])
         case_id = f"{sample_case}-{uuid.uuid4().hex[:8]}"
         with self._lock:
+            self.store.create(case_id, {"sample_case": sample_case, "applicant": intake.applicant,
+                                        "borrower_id": intake.borrower_id, "application_id": intake.application_id,
+                                        "language": language, "reader": reader, "message_mode": message_mode})
             self._append(case_id, 1, "system", "case_opened", "case_engine.open_case", [f"{intake.ref}.applicant"],
                          {"sample_case": sample_case, "applicant": intake.applicant, "borrower_id": intake.borrower_id,
                           "application_id": intake.application_id, "product": intake.product,
@@ -529,7 +487,7 @@ class CaseEngine:
                                     "open a new case for a new application")
         visit = len(st.visits) + 1
         stored = []
-        fdir = self._dir(case_id) / "files"
+        fdir = self.store.upload_dir(case_id)
         index = sample_sidecar_index()
         with self._lock:
             for i, p in enumerate(paths, start=1):
@@ -794,17 +752,16 @@ class CaseEngine:
 
     def list_cases(self) -> list[dict]:
         out = []
-        for d in sorted(self.root.iterdir()):
-            if d.is_dir() and (d / "events.jsonl").is_file():
-                try:
-                    st = self.get(d.name)
-                except Exception:
-                    continue
-                out.append({"case_id": st.case_id, "sample_case": st.sample_case, "applicant": st.applicant,
-                            "status": st.status, "visits": len(st.visits), "events": st.events,
-                            "officer_views": len(st.officer_views), "officer_decision": st.officer_decision,
-                            "more_info_requested": st.open_request is not None,
-                            "replies": len(st.replies), "replies_for_officer": st.replies_for_officer,
-                            "next": st.plans[-1]["outcome"]["next"] if st.plans and st.plans[-1]["outcome"] else None,
-                            "loop": st.loop})
+        for cid in self.store.list_case_ids():
+            try:
+                st = self.get(cid)
+            except Exception:
+                continue
+            out.append({"case_id": st.case_id, "sample_case": st.sample_case, "applicant": st.applicant,
+                        "status": st.status, "visits": len(st.visits), "events": st.events,
+                        "officer_views": len(st.officer_views), "officer_decision": st.officer_decision,
+                        "more_info_requested": st.open_request is not None,
+                        "replies": len(st.replies), "replies_for_officer": st.replies_for_officer,
+                        "next": st.plans[-1]["outcome"]["next"] if st.plans and st.plans[-1]["outcome"] else None,
+                        "loop": st.loop})
         return out

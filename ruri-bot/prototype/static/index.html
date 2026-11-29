@@ -322,6 +322,9 @@ function el(tag, text, cls) { const e = document.createElement(tag); if (text !=
 function cell(tr, text, cls) { const td = el('td', text, cls); tr.appendChild(td); return td; }
 function pill(status) { return el('span', status.replace(/_/g, ' '), 'pill ' + status); }
 function chips(list) { const s = el('span'); (list || []).forEach(c => s.appendChild(el('span', c, 'chip'))); return s; }
+// Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
+const _fetch = window.fetch.bind(window);
+window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 401) location.assign('/login'); return r; };
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
   let j = null; try { j = await r.json(); } catch (_) {}

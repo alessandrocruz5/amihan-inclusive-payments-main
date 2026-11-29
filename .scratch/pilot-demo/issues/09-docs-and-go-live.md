@@ -6,9 +6,9 @@
 
 **Status:** ready-for-human
 
-- [ ] README covers local run, settings, caps, data handling, the password gate and a rollback/stop-spending runbook
-- [ ] `CLAUDE.md` no longer points to a plan file that does not exist
-- [ ] The local launch configuration starts the offline server on macOS
+- [x] README covers local run, settings, caps, data handling, the password gate and a rollback/stop-spending runbook
+- [x] `CLAUDE.md` no longer points to a plan file that does not exist
+- [x] The local launch configuration starts the offline server on macOS
 - [ ] Neon project created in Singapore and migrations applied
 - [ ] Vercel project created from GitHub, with production settings (password, database URL, salt, API key, caps) and no API key on previews
 - [ ] An Anthropic Console spend limit is set

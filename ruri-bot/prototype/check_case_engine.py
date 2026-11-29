@@ -39,6 +39,7 @@ import _venv
 _venv.ensure()
 
 import case_engine  # noqa: E402
+import case_store  # noqa: E402
 import lookup  # noqa: E402
 import policy_search  # noqa: E402
 import process  # noqa: E402
@@ -123,7 +124,8 @@ def check_events(cid, eng, st, exp_flags=None, exp_gaps=None):
 
 # ================= Part A: the engine =================
 
-store = Path(tempfile.mkdtemp(prefix="ruribot_cases_"))
+store_dir = Path(tempfile.mkdtemp(prefix="ruribot_cases_"))
+store = case_store.scratch_store(store_dir)  # a fresh Postgres schema when DATABASE_URL is set, else files in store_dir
 eng = case_engine.CaseEngine(store)
 opened = {}
 for cid in CASES:
@@ -205,7 +207,7 @@ if st.status != "incomplete" or v2.superseded or not v2.message or "USA RA KA BI
 st = eng.submit_documents(st.case_id, [str(good)], upload_names=["IMG_2041.png"])
 stored = [f for f in st.files if "visit3_" in f]
 if st.status != "ready_for_review" or st.visits[-1].superseded != ("04_barangay_clearance.png",) or not stored \
-        or not Path(stored[0]).is_file() or store not in Path(stored[0]).parents:
+        or not Path(stored[0]).is_file() or store.upload_dir(st.case_id) not in Path(stored[0]).parents:
     fail("multi/C12", f"visit 3: {st.status}, superseded {st.visits[-1].superseded}, stored {stored}")
 check_events("multi/C12", eng, st)
 multi.append(("C12", " -> ".join(v.status for v in st.visits), "unreadable upload kept the gap open"))
@@ -342,12 +344,17 @@ tamper = {}
 
 
 def tampered_copy(fn):
-    src = store / opened["C13"]
+    # copy the Case's timeline (from whichever store is in use) into a throwaway file store, tamper
+    # with the files there, and verify: verify_chain reads any store the same way
+    cid_ = opened["C13"]
     dst_root = Path(tempfile.mkdtemp(prefix="ruribot_tamper_"))
-    shutil.copytree(src, dst_root / src.name)
-    e = case_engine.CaseEngine(dst_root)
-    fn(dst_root / src.name)
-    return e.verify(src.name)
+    copy = case_store.FileCaseStore(dst_root)
+    copy.create(cid_, {})
+    for ev in store.events(cid_):
+        copy.append(cid_, ev, expected_prev_hash=ev["prev_hash"])
+    e = case_engine.CaseEngine(copy)
+    fn(dst_root / cid_)
+    return e.verify(cid_)
 
 
 def edit(d):
@@ -430,6 +437,10 @@ api_store = Path(tempfile.mkdtemp(prefix="ruribot_api_cases_"))
 port = free_port()
 env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
 env.update(DEMO_OFFLINE="1", CASE_STORE_DIR=str(api_store))
+api_pg = None
+if os.environ.get("DATABASE_URL"):  # the server gets its own fresh schema on the same Postgres server
+    api_pg = case_store.scratch_store(api_store, "checkapi")
+    env["DATABASE_URL"] = api_pg.url
 server = subprocess.Popen([sys.executable, "-m", "uvicorn", "app:app", "--port", str(port), "--log-level", "warning"],
                           cwd=BASE, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 URL = f"http://127.0.0.1:{port}"
@@ -502,7 +513,10 @@ try:
                 call("POST", "/v2/cases/C12/evaluate", {})[0] == 200))
     page = urllib.request.urlopen(URL + "/").read().decode()
     api.append(("UI has audit view", 'id="view-audit"' in page and "/v2/engine/cases" in page))
-    api.append(("store is the temp dir", any(api_store.iterdir()) and (api_store / ".gitignore").is_file()))
+    if api_pg is None:
+        api.append(("store is the temp dir", any(api_store.iterdir()) and (api_store / ".gitignore").is_file()))
+    else:
+        api.append(("store is the scratch Postgres schema", bool(api_pg.list_case_ids()) and not any(api_store.iterdir())))
 
     # officer decisions over HTTP. eid: C12 after its return visit, ready for review, opened by demo-officer
     code, j, raw = call("GET", f"/v2/engine/cases/{eid}")
@@ -621,7 +635,7 @@ print(f"officer decisions             {counts['decision']}/{len(dec)}  (approve,
 print(f"automated decisions refused   {counts['guard']}/{len(attempts)}  ({', '.join(k for k, v in guard.items() if v)})")
 print(f"audit events written          {total_events} across {len(eng.list_cases())} cases")
 print(f"HTTP checks                   {sum(ok for _, ok in api)}/{len(api)}")
-for k in (store, tmpup, api_store):
+for k in (store_dir, tmpup, api_store):
     shutil.rmtree(k, ignore_errors=True)
 if fails:
     print("\nFAIL:")

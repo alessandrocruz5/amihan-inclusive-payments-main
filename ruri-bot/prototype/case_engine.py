@@ -41,8 +41,8 @@ only documents do. Anything the agent cannot answer from policy is marked for a 
 
 Storage: every timeline read and write goes through a CaseStore (case_store.py). The default is
 the file store under CASE_STORE_DIR, default ruri-bot/prototype/.case_store/ (git-ignored by its
-own .gitignore). Synthetic data only. The file store is not a production audit store: Neon is the
-plan for that.
+own .gitignore). With DATABASE_URL set, the Postgres store (pg_store.py, Neon in deployment) is
+used instead. Synthetic data only. The file store is not a production audit store.
 """
 from __future__ import annotations
 
@@ -376,9 +376,13 @@ class CaseEngine:
         t0 = time.perf_counter()
         st = self.get(case_id)
         fresh, index = fresh or {}, self._extraction_index(case_id)
+        recorded, last_types = self._recorded_shas(case_id), None
         files, known, reused = [], {}, {}
         for p in intake.files:
-            sha, name = hashlib.sha256(Path(p).read_bytes()).hexdigest(), Path(p).name
+            # the sha256 logged when the file was submitted: earlier uploads' bytes may be gone
+            # (another server instance, or a restart), and the Case must not need them
+            name = Path(p).name
+            sha = recorded.get(p) or hashlib.sha256(Path(p).read_bytes()).hexdigest()
             if p in fresh:
                 files.append(planner.FileInfo(path=p, name=name, sha256=sha, action="read",
                                               note="new upload: read once at intake, which also decides what it replaces"))
@@ -391,6 +395,13 @@ class CaseEngine:
                                               from_seq=hit["seq"], note=f"same file already read on visit {hit['visit']} "
                                               f"(event {hit['seq']}); stored reading matches its logged hash"))
                 known[p], reused[p] = doc, {"reused_from_seq": hit["seq"], "reused_from_visit": hit["visit"]}
+            elif not Path(p).is_file():
+                if last_types is None:
+                    last_types = self._last_doc_types(case_id)
+                known[p] = process.unavailable_document(name, last_types.get(name, "other"))
+                files.append(planner.FileInfo(path=p, name=name, sha256=sha, action="read",
+                                              note="earlier upload not kept on this server and its stored reading is "
+                                              "missing or changed: the borrower is asked to upload it again"))
             else:
                 files.append(planner.FileInfo(path=p, name=name, sha256=sha, action="read",
                                               note="earlier reading missing or changed: read again" if hit else "not read yet"))
@@ -649,6 +660,11 @@ class CaseEngine:
             self._append(case_id, last.visit, "planner", "plan_outcome", "planner.review_reply",
                          _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
         return self.get(case_id)
+
+    def _recorded_shas(self, case_id) -> dict[str, str]:
+        """path -> the sha256 recorded when the file was submitted (documents_submitted events)."""
+        return {f["path"]: f["sha256"] for e in self.events(case_id) if e.kind == "documents_submitted"
+                for f in e.payload["files"]}
 
     def _last_doc_types(self, case_id) -> dict[str, str]:
         types = {}

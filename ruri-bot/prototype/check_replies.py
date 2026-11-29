@@ -90,7 +90,7 @@ for cid, text, want, want_officer in CASES:
 eng_checks = {}
 st0 = eng.get(c10.case_id)
 st = eng.record_borrower_reply(c10.case_id, "Dadalhin ko po bukas ang application form.")
-evs = eng.events(c10.case_id)
+evs = [e for e in eng.events(c10.case_id) if e.source != "lookup.search_policy"]  # policy searches checked elsewhere
 tail = [(e.kind, e.actor) for e in evs[-5:]]
 ans = st.replies[-1]["answer"]
 eng_checks["reply logs its events in loop order"] = tail == [

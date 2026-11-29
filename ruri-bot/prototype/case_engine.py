@@ -28,6 +28,10 @@ Agents prepare, people decide:
     "more_info_requested" reopens the loop: the borrower gets a cited message for the checklist
     items the officer chose, and the next visit is checked again from the start.
 
+Policy search (policy_search.py): after each check the agent searches the manual and circulars for
+every need it leaves open and attaches the passage IDs (never the text) to the need; each search
+is a "lookup" event. An officer's own search is an "officer_search" event with their query.
+
 Borrower chat replies (replies.py): record_borrower_reply() logs the borrower's own words
 ("borrower_reply", actor borrower, stored as written and never scanned or rewritten), then the
 agent's reading of them ("reply_interpreted": item, intent and a character span per claim), then
@@ -56,6 +60,7 @@ from pydantic import BaseModel, ConfigDict
 import time
 
 import lookup
+import metrics as metrics_mod
 import planner
 import process
 import replies
@@ -69,10 +74,12 @@ GENESIS = "0" * 64
 CASE_STATUSES = ("open", "incomplete", "flagged", "ready_for_review")  # agent statuses: no decision states, by design
 EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "check", "gap", "flag",
                "status_changed", "borrower_message", "loan_file_assembled", "officer_viewed", "officer_decision",
-               "borrower_reply", "reply_interpreted", "plan", "plan_outcome")
+               "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search")
 PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
-PERSON_KINDS = {"officer_viewed": "officer", "officer_decision": "officer", "borrower_reply": "borrower"}
-OFFICER_KINDS = ("officer_viewed", "officer_decision")      # the only kinds actor "officer" may write
+PERSON_KINDS = {"officer_viewed": "officer", "officer_decision": "officer", "officer_search": "officer",
+                "borrower_reply": "borrower"}
+OFFICER_KINDS = ("officer_viewed", "officer_decision", "officer_search")  # the only kinds actor "officer" may write
+OFFICER_SEARCH_KEYS = {"officer", "query", "corpus_sha256", "hits"}
 BORROWER_KINDS = ("documents_submitted", "borrower_reply")  # the only kinds actor "borrower" may write
 BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
 REPLY_ANSWER_SOURCE = "replies.answer"
@@ -150,6 +157,17 @@ class CaseConflictError(ValueError):
 
 
 # ---------- helpers ----------
+
+def _item_labels(items) -> tuple[str, ...]:
+    labels = []
+    for i in items:
+        r = lookup.policy().clause(i) if i else None
+        if r is not None and r.found:
+            labels.append(r.rules[0].label)
+        elif i in planner.RECORD_QUERIES:
+            labels.append(planner.RECORD_QUERIES[i])
+    return tuple(dict.fromkeys(labels))
+
 
 def _plan_citations(plan: planner.Plan, intake: process.CaseIntake) -> list[str]:
     cites = [c for s in plan.steps for c in s.citations] + [c for n in plan.needs for c in n.clauses]
@@ -255,6 +273,12 @@ class CaseEngine:
                 or (actor == "borrower" and kind not in BORROWER_KINDS) \
                 or ((kind in PLANNER_KINDS) != (actor == "planner")):
             raise DecisionGuardError(f"actor {actor!r} cannot write a {kind} event")
+        if kind == "officer_search":
+            # The officer's own query: checked for shape, not wording (like their decision reason).
+            if set(payload) != OFFICER_SEARCH_KEYS or not isinstance(payload["query"], str) \
+                    or not 0 < len(payload["query"]) <= 500:
+                raise DecisionGuardError(f"officer_search payload must be {sorted(OFFICER_SEARCH_KEYS)}, query 1-500 chars")
+            return
         if kind == "borrower_reply":
             # The borrower's own words, kept exactly as written: checked for shape, not wording.
             if set(payload) != BORROWER_REPLY_KEYS or not isinstance(payload["text"], str) \
@@ -354,6 +378,42 @@ class CaseEngine:
             return None  # changed since it was logged: read the file again
         return process.ExtractedDocument.model_validate({**json.loads(body), "file": "cached"})
 
+    # ----- lookups and policy search -----
+    def _append_lookup(self, case_id: str, visit: int, e) -> None:
+        extra = {k: e.outputs[k] for k in ("hits", "corpus_sha256") if k in e.outputs}
+        self._append(case_id, visit, "lookup", "lookup", f"lookup.{e.step}", e.outputs.get("citations", []),
+                     {"query": e.inputs, "found": e.outputs.get("found"), "data_source": e.outputs.get("source"),
+                      **extra, "logged_at": e.at})
+
+    def _search_for_needs(self, case_id: str, visit: int, outcome, reply_items) -> "planner.PlanOutcome":
+        """The plan's search_policy step: one logged search per distinct need query."""
+        tl = Timeline(case_id)
+        outcome = planner.attach_references(outcome, tl, reply_items)
+        for e in tl.events:
+            self._append_lookup(case_id, visit, e)
+        return outcome
+
+    def _reply_items(self, st: CaseState) -> dict[str, tuple[str, ...]]:
+        """reply id -> labels of the checklist items it named, so a question's search uses policy
+        labels instead of the borrower's own words."""
+        return {r["reply_id"]: _item_labels(l["item"] for l in (r["reading"] or {}).get("links", []))
+                for r in st.replies}
+
+    def record_officer_search(self, case_id: str, officer: str, query: str, k: int = 5) -> "policy_search.SearchResult":
+        """An officer searching the manual and circulars while reviewing a case: logged with the
+        officer's own query and the passage IDs returned."""
+        import policy_search
+        officer = (officer or "").strip()
+        if not officer or len(officer) > 80:
+            raise ValueError("officer name required (max 80 characters)")
+        st = self.get(case_id)
+        res = policy_search.search_policy(query, k=k)  # ValueError for an empty or long query
+        visit = st.visits[-1].visit if st.visits else 1
+        self._append(case_id, visit, "officer", "officer_search", f"officer:{officer}", list(res.citations),
+                     {"officer": officer, "query": res.query, "corpus_sha256": res.corpus_sha256,
+                      "hits": [{"passage_id": h.passage_id, "score": h.score} for h in res.hits]})
+        return res
+
     # ----- running a visit: Plan -> Act -> Check -----
     def _run_visit(self, case_id: str, visit: int, intake: process.CaseIntake, as_of: date, reader: str,
                    message_mode: str, language: Optional[str], prev_status: str, trigger: str = "case_opened",
@@ -391,9 +451,7 @@ class CaseEngine:
         docs = {d.file: d for d in out.result.documents}
         for e in tl.events:  # every lookup, extraction and check, as it happened
             if e.actor == "lookup":
-                self._append(case_id, visit, "lookup", "lookup", f"lookup.{e.step}",
-                             e.outputs.get("citations", []), {"query": e.inputs, "found": e.outputs.get("found"),
-                                                              "data_source": e.outputs.get("source"), "logged_at": e.at})
+                self._append_lookup(case_id, visit, e)
             elif e.step in ("extract_document", "reuse_extraction"):
                 name = e.inputs["file"]
                 ext_sha = self._store_extraction(case_id, docs[name], shas[name], reader)
@@ -430,6 +488,7 @@ class CaseEngine:
                       "loan_file_markdown": solution.to_markdown(lf), "status": lf.status})
         outcome = planner.review_visit(plan, tl.events, res, msg, list(st.pending_questions),
                                        int((time.perf_counter() - t0) * 1000))
+        outcome = self._search_for_needs(case_id, visit, outcome, self._reply_items(st))
         self._append(case_id, visit, "planner", "plan_outcome", "planner.review_visit",
                      _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
 
@@ -626,6 +685,9 @@ class CaseEngine:
             self._append(case_id, last.visit, "solution", "borrower_message", f"{REPLY_ANSWER_SOURCE}[{ans.generator}]",
                          [reply_id, *ans.citations], ans.model_dump(mode="json"))
             outcome = planner.review_reply(plan, reply_id, reading.needs_officer, int((time.perf_counter() - t0) * 1000))
+            items = self._reply_items(st)
+            items[reply_id] = _item_labels(l.item for l in reading.links)
+            outcome = self._search_for_needs(case_id, last.visit, outcome, items)
             self._append(case_id, last.visit, "planner", "plan_outcome", "planner.review_reply",
                          _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
         return self.get(case_id)
@@ -710,6 +772,19 @@ class CaseEngine:
                          replies=tuple(reply_log), replies_for_officer=len(pending),
                          pending_questions=tuple(pending), plans=tuple(plans), open_needs=tuple(open_needs),
                          loop=_loop_metrics(plans, open_needs))
+
+    def metrics(self, case_id: str) -> metrics_mod.CaseMetrics:
+        """Per-case metrics, replayed from the audit log (see metrics.py)."""
+        return metrics_mod.case_metrics(case_id, [e.model_dump() for e in self.events(case_id)])
+
+    def all_metrics(self) -> list[metrics_mod.CaseMetrics]:
+        out = []
+        for c in self.list_cases():
+            try:
+                out.append(self.metrics(c["case_id"]))
+            except Exception:
+                continue  # an unreadable log is reported by verify(), not counted here
+        return out
 
     def markdown(self, case_id: str, visit: Optional[int] = None) -> str:
         for e in reversed(self.events(case_id)):

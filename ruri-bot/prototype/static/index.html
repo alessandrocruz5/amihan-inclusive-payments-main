@@ -84,6 +84,13 @@
   .reply.officer { border-left-color:var(--warn); }
   .reply blockquote { margin:6px 0; padding:0; font-style:italic; }
   mark { background:var(--bubble); color:inherit; border-bottom:2px solid var(--accent); padding:0 1px; }
+  /* metrics */
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin:6px 0; }
+  .tile { border:1px solid var(--line); border-radius:8px; padding:10px; background:var(--bg); }
+  .tile .v { font-size:1.35rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  .tile .l { font-size:.8rem; color:var(--muted); }
+  .tile .ev { font:11px/1.3 ui-monospace,monospace; color:var(--muted); margin-top:4px; overflow-wrap:anywhere; }
+  dl dt { font-weight:600; margin-top:6px; } dl dd { margin:0 0 0 0; color:var(--muted); font-size:.88rem; }
 </style>
 </head>
 <body>
@@ -97,6 +104,7 @@
     <button role="tab" data-view="borrower" aria-selected="true">Borrower chat</button>
     <button role="tab" data-view="officer" aria-selected="false">Officer review</button>
     <button role="tab" data-view="audit" aria-selected="false">Audit log</button>
+    <button role="tab" data-view="metrics" aria-selected="false">Pilot metrics</button>
     <button role="tab" data-view="v1" aria-selected="false">Quick gap list (v1)</button>
   </nav>
 
@@ -191,6 +199,21 @@
         </div>
         <div id="actHistory"></div>
       </div>
+      <div class="card" id="polCard">
+        <h2>Policy search</h2>
+        <div class="row" style="margin-top:0">
+          <div class="grow"><label for="polQ">Search the lending manual and BSP circulars</label>
+            <input id="polQ" type="text" maxlength="500" placeholder="e.g. tenant farmer without land title" autocomplete="off"></div>
+          <button id="polGo" class="alt">Search</button>
+        </div>
+        <p class="note" id="polNote">Keyword search. The manual is a synthetic sample; no BSP circulars are loaded yet. Searches made with a case open are logged to its audit trail under your officer name.</p>
+        <div id="polResults"></div>
+      </div>
+      <div class="card" id="caseMetricsCard">
+        <h2>Case metrics</h2>
+        <div class="tiles" id="caseTiles"></div>
+        <p class="note">Replayed from this case's audit log; each figure lists the events it comes from. Elapsed times, not staff time.</p>
+      </div>
       <div class="card" id="loopCard">
         <h2>Agent loop</h2>
         <p class="note" style="margin-top:0">Plan → act → check, each time something reaches the case. The plan is fixed by policy and case data, not chosen by a model.</p>
@@ -228,6 +251,25 @@
         <thead><tr><th>#</th><th>Time</th><th>Visit</th><th>Actor</th><th>Event</th><th>Source</th><th>Citations</th><th class="hide-sm">Hash</th></tr></thead>
         <tbody id="auditRows"></tbody></table></div>
       <p class="note">Append-only: each event stores the hash of the one before it, so any edit or deletion breaks the chain. Click an event to see its full record.</p>
+    </div>
+  </section>
+
+  <!-- pilot metrics: every case on this server -->
+  <section id="view-metrics" hidden>
+    <div class="card">
+      <div class="row" style="margin-top:0;justify-content:space-between">
+        <h2 style="margin:0">Pilot metrics</h2>
+        <div><button id="metricsRefresh" class="alt small">Refresh</button> <a href="/v2/metrics.csv" download>Download CSV</a></div>
+      </div>
+      <p class="note">Every figure is replayed from the cases' audit logs. Synthetic demo cases only. These measure the file-assembly process; none of them rates a borrower or feeds a decision.</p>
+      <div class="tiles" id="metricTiles"></div>
+    </div>
+    <div class="card">
+      <h2>Per case</h2>
+      <div class="tablewrap"><table><thead><tr><th>Case</th><th>Status</th><th>Decision</th><th>To complete</th><th class="hide-sm">To first review</th>
+        <th class="hide-sm">Officer review</th><th>Items asked / resolved</th><th>Return visits</th><th>Complete at first review</th><th class="hide-sm">Read / reused</th></tr></thead>
+        <tbody id="metricRows"><tr><td colspan="10" class="note">Loading...</td></tr></tbody></table></div>
+      <details style="margin-top:10px"><summary>Definitions</summary><dl id="metricDefs"></dl></details>
     </div>
   </section>
 
@@ -293,10 +335,11 @@ let activeView = 'borrower';
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   activeView = b.dataset.view;
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-  ['borrower', 'officer', 'audit', 'v1'].forEach(v => $('view-' + v).hidden = v !== activeView);
-  $('picker').hidden = activeView === 'v1';
+  ['borrower', 'officer', 'audit', 'metrics', 'v1'].forEach(v => $('view-' + v).hidden = v !== activeView);
+  $('picker').hidden = activeView === 'v1' || activeView === 'metrics';
   if (activeView === 'officer') { if (!$('queue').dataset.loaded) loadQueue(); loadSessions(); logOfficerView(); }
   if (activeView === 'audit') loadAudit();
+  if (activeView === 'metrics') loadMetrics();
 });
 
 // ---------- status banner ----------
@@ -395,7 +438,7 @@ async function loadAudit() {
     head.appendChild(document.createTextNode(' · officer decision: ' + current.officer_decision.replace(/_/g, ' ') + ' (made by a person, never by RuriBot)'));
     const sel = $('auditKind');
     if (sel.options.length === 1) ['case_opened', 'documents_submitted', 'lookup', 'extraction', 'check', 'gap', 'flag', 'status_changed',
-      'borrower_message', 'loan_file_assembled', 'officer_viewed', 'officer_decision', 'borrower_reply', 'reply_interpreted', 'plan', 'plan_outcome'].forEach(k => { const o = el('option', k.replace(/_/g, ' ')); o.value = k; sel.appendChild(o); });
+      'borrower_message', 'loan_file_assembled', 'officer_viewed', 'officer_decision', 'borrower_reply', 'reply_interpreted', 'plan', 'plan_outcome', 'officer_search'].forEach(k => { const o = el('option', k.replace(/_/g, ' ')); o.value = k; sel.appendChild(o); });
     const tb = $('auditRows'); tb.replaceChildren();
     j.events.forEach(e => {
       const tr = el('tr', null, 'pick');
@@ -462,6 +505,115 @@ function highlighted(text, spans) {  // the borrower's words, with the parts Rur
   q.appendChild(document.createTextNode(text.slice(pos)));
   return q;
 }
+// ---------- policy search: passage text is shown here, quoted, for the officer to read ----------
+function passageBox(p, extra) {
+  const d = el('div', null, 'reply');
+  const h = el('div', null); h.appendChild(el('b', p.heading + ' ')); h.appendChild(el('span', p.passage_id, 'chip'));
+  if (p.synthetic) h.appendChild(el('span', 'synthetic sample', 'pill more_info_requested'));
+  d.appendChild(h);
+  d.appendChild(el('div', p.doc_title + (p.source_kind === 'bsp_circular' ? ' · BSP circular' : ' · manual') + (extra || ''), 'note'));
+  return d;
+}
+async function fullText(box, id) {
+  try { const p = await getJSON('/v2/policy/passages/' + encodeURIComponent(id)); box.appendChild(el('blockquote', p.text)); }
+  catch (e) { box.appendChild(el('p', e.message, 'err')); }
+}
+async function showPassage(id) {
+  const out = $('polResults'); out.replaceChildren();
+  try {
+    const p = await getJSON('/v2/policy/passages/' + encodeURIComponent(id));
+    const d = passageBox(p); d.appendChild(el('blockquote', p.text)); out.appendChild(d);
+    if (p.source) out.appendChild(el('p', 'Source: ' + p.source, 'note'));
+    $('polCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { out.appendChild(el('p', e.message, 'err')); }
+}
+async function searchPolicy() {
+  const q = $('polQ').value.trim(), out = $('polResults'), who = $('officer').value.trim();
+  out.replaceChildren(); if (!q) return;
+  try {
+    const r = current && who
+      ? await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/policy-search', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ officer: who, q }) })
+      : await getJSON('/v2/policy/search?q=' + encodeURIComponent(q));
+    if (!r.found) { out.appendChild(el('p', 'No passage in the manual or circulars covers this. Treat it as a question for a person, not as permitted or not permitted.', 'note')); return; }
+    r.hits.forEach(h => {
+      const d = passageBox(h, ' · score ' + h.score + ' · matched ' + h.matched.join(', '));
+      const det = el('details'); det.appendChild(el('summary', h.excerpt));
+      det.ontoggle = () => { if (det.open && det.children.length === 1) fullText(det, h.passage_id); };
+      d.appendChild(det); out.appendChild(d);
+    });
+    if (current && who) out.appendChild(el('p', 'Logged to case ' + current.engine_case_id + ' as ' + who + '.', 'note'));
+  } catch (e) { out.appendChild(el('p', 'Search failed: ' + e.message, 'err')); }
+}
+$('polGo').onclick = searchPolicy;
+$('polQ').onkeydown = e => { if (e.key === 'Enter') searchPolicy(); };
+
+// ---------- metrics ----------
+function dur(s) {  // seconds -> readable elapsed time
+  if (s == null) return '—';
+  if (s < 60) return (s < 10 ? s.toFixed(1) : Math.round(s)) + ' s';
+  if (s < 3600) return (s / 60).toFixed(1) + ' min';
+  if (s < 172800) return (s / 3600).toFixed(1) + ' h';
+  return (s / 86400).toFixed(1) + ' days';
+}
+function yn(b) { return b == null ? '—' : b ? 'yes' : 'no'; }
+function tile(box, value, label, evidence, title) {
+  const t = el('div', null, 'tile'); if (title) t.title = title;
+  t.appendChild(el('div', value, 'v')); t.appendChild(el('div', label, 'l'));
+  if (evidence && evidence.length) t.appendChild(el('div', 'events ' + evidence.join(', '), 'ev'));
+  box.appendChild(t);
+}
+function renderCaseMetrics() {
+  const m = current.metrics, box = $('caseTiles'); box.replaceChildren();
+  if (!m) return;
+  const ev = m.evidence;
+  tile(box, dur(m.seconds_to_complete), 'to a complete file', ev.seconds_to_complete);
+  tile(box, dur(m.seconds_to_first_review), 'to first officer review', ev.seconds_to_first_review);
+  tile(box, dur(m.officer_review_seconds), 'officer review (elapsed)', ev.officer_review_seconds);
+  tile(box, yn(m.complete_at_first_review), 'complete at first review', ev.complete_at_first_review);
+  tile(box, m.items_resolved + ' / ' + m.items_asked, 'borrower items resolved / asked', ev.items_asked);
+  tile(box, String(m.return_visits), 'return visits', ev.visits);
+  tile(box, yn(m.first_visit_items_resolved_in_one_return), 'first-visit gaps fixed in one return', ev.first_visit_items_resolved_in_one_return);
+  tile(box, String(m.officer_requests), 'officer requests for more info', ev.officer_requests);
+  tile(box, m.replies_for_officer + ' / ' + m.replies, 'replies passed to officer / total', ev.replies);
+  tile(box, m.documents_read == null ? '—' : m.documents_read + ' / ' + m.documents_reused, 'documents read / reused', ev.documents_read);
+  tile(box, m.agent_processing_ms == null ? '—' : (m.agent_processing_ms / 1000).toFixed(1) + ' s', 'RuriBot processing', ev.agent_processing_ms);
+}
+function pct(r) { return r.rate == null ? '—' : Math.round(r.rate * 100) + '%'; }
+async function loadMetrics() {
+  try {
+    const j = await getJSON('/v2/metrics'), s = j.summary, box = $('metricTiles'); box.replaceChildren();
+    tile(box, String(s.cases), 'cases (' + s.complete + ' complete, ' + s.reviewed + ' reviewed, ' + s.decided + ' decided)');
+    tile(box, dur(s.median_seconds_to_complete), 'median time to a complete file', null, j.definitions.seconds_to_complete);
+    tile(box, pct(s.complete_at_first_review), 'complete at first review (' + s.complete_at_first_review.yes + ' of ' + s.complete_at_first_review.of + ')', null, j.definitions.complete_at_first_review);
+    tile(box, pct(s.first_visit_items_resolved_in_one_return), 'first-visit gaps fixed in one return (' + s.first_visit_items_resolved_in_one_return.yes + ' of ' + s.first_visit_items_resolved_in_one_return.of + ')', null, j.definitions.first_visit_items_resolved_in_one_return);
+    tile(box, s.item_resolution_rate == null ? '—' : Math.round(s.item_resolution_rate * 100) + '%', 'borrower items resolved (' + s.items_resolved + ' of ' + s.items_asked + ')', null, j.definitions.items_resolved);
+    tile(box, s.mean_return_visits == null ? '—' : s.mean_return_visits.toFixed(2), 'mean return visits', null, j.definitions.return_visits);
+    tile(box, pct(s.cases_with_officer_requests), 'reviewed cases bounced back (' + s.cases_with_officer_requests.yes + ' of ' + s.cases_with_officer_requests.of + ')', null, j.definitions.officer_requests);
+    tile(box, dur(s.median_officer_review_seconds), 'median officer review (elapsed)', null, j.definitions.officer_review_seconds);
+    tile(box, s.documents_read + ' / ' + s.documents_reused, 'documents read / reused', null, j.definitions.documents_reused);
+    tile(box, s.median_agent_processing_ms == null ? '—' : (s.median_agent_processing_ms / 1000).toFixed(1) + ' s', 'median RuriBot processing per case');
+    tile(box, s.replies_for_officer + ' / ' + s.replies, 'replies passed to officer / total');
+    if (s.cases_without_plan_data) tile(box, String(s.cases_without_plan_data), 'cases opened before loop data existed');
+    const tb = $('metricRows'); tb.replaceChildren();
+    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No cases on this server yet.', 'note').colSpan = 10; tb.appendChild(tr); }
+    j.cases.slice().reverse().forEach(c => {
+      const tr = el('tr', null, 'pick'); tr.tabIndex = 0;
+      cell(tr, c.case_id); const td = el('td'); td.appendChild(pill(c.status)); tr.appendChild(td);
+      cell(tr, c.officer_decision, c.officer_decision); cell(tr, dur(c.seconds_to_complete));
+      cell(tr, dur(c.seconds_to_first_review), 'hide-sm'); cell(tr, dur(c.officer_review_seconds), 'hide-sm');
+      cell(tr, c.items_asked ? c.items_resolved + ' / ' + c.items_asked : '—'); cell(tr, String(c.return_visits));
+      cell(tr, yn(c.complete_at_first_review)); cell(tr, c.documents_read == null ? '—' : c.documents_read + ' / ' + c.documents_reused, 'hide-sm');
+      const open = () => { document.querySelector('.tabs button[data-view="officer"]').click(); loadEngineCase(c.case_id); };
+      tr.onclick = open; tr.onkeydown = e => { if (e.key === 'Enter') open(); };
+      tb.appendChild(tr);
+    });
+    const dl = $('metricDefs'); dl.replaceChildren();
+    Object.entries(j.definitions).forEach(([k, v]) => { dl.appendChild(el('dt', k.replace(/_/g, ' '))); dl.appendChild(el('dd', v)); });
+  } catch (e) { $('metricTiles').replaceChildren(el('p', 'Could not load metrics: ' + e.message, 'err')); }
+}
+$('metricsRefresh').onclick = loadMetrics;
+
 // ---------- agent loop: plan, act, check ----------
 const OWNER = { borrower: 'For the borrower', officer: 'For the loan officer', agent: 'For RuriBot' };
 const NEXT = { ask_borrower: 'asked the borrower', hand_to_officer: 'handed to the loan officer', wait_for_borrower: 'waiting for the borrower' };
@@ -474,7 +626,11 @@ function renderLoop() {
   ['borrower', 'officer', 'agent'].forEach(o => {
     const list = j.open_needs.filter(n => n.owner === o); if (!list.length) return;
     const p = el('div', OWNER[o] + ': ', 'note'); p.style.marginBottom = '4px';
-    list.forEach(n => { const c = el('span', n.key.replace(/_/g, ' ') + ' · ' + n.kind.replace(/_/g, ' ') + ' [' + n.clauses.join(', ') + ']', 'chip'); p.appendChild(c); });
+    list.forEach(n => {
+      p.appendChild(el('span', n.key.replace(/_/g, ' ') + ' · ' + n.kind.replace(/_/g, ' ') + ' [' + n.clauses.join(', ') + ']', 'chip'));
+      (n.references || []).forEach(r => { const b = el('button', '§ ' + r, 'alt small'); b.type = 'button'; b.title = 'Read this manual passage';
+        b.style.margin = '2px 6px 0 0'; b.onclick = () => showPassage(r); p.appendChild(b); });
+    });
     needs.appendChild(p);
   });
   const m = j.loop;
@@ -695,6 +851,7 @@ function renderOfficer() {
   } else fo.appendChild(el('p', 'Nothing outstanding from the borrower.', 'note'));
   renderReplies();
   renderLoop();
+  renderCaseMetrics();
   const rules = $('lfRules'); rules.replaceChildren();
   lf.cited_rules.forEach(x => { const tr = el('tr'); const c = el('td'); c.appendChild(chips([x.clause])); tr.appendChild(c);
     cell(tr, x.label); cell(tr, x.section.replace(/_/g, ' '), 'hide-sm'); rules.appendChild(tr); });

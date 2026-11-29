@@ -37,7 +37,7 @@ NeedKind = Literal["to_verify", "document_missing", "document_replace", "record_
                    "officer_verification", "not_checked", "borrower_question"]
 Tool = Literal["retrieve_policy", "lookup_borrower_profile", "lookup_financial_history", "lookup_application",
                "read_document", "reuse_extraction", "check", "compose_borrower_message", "assemble_loan_file",
-               "interpret_reply", "answer_reply"]
+               "interpret_reply", "answer_reply", "search_policy"]
 Next = Literal["ask_borrower", "hand_to_officer", "wait_for_borrower"]
 
 
@@ -51,6 +51,7 @@ class Need(_Strict):
     owner: Owner
     clauses: tuple[str, ...]
     detail: str
+    references: tuple[str, ...] = ()   # manual / circular passage IDs found for it (policy_search)
 
 
 class FileInfo(_Strict):
@@ -131,6 +132,44 @@ def needs_after(result: process.ProcessResult, message: Optional[solution.Borrow
     return list(needs.values())
 
 
+# ---------- policy search for open needs ----------
+
+SEARCH_STEP = ("search_policy", "open needs",
+               "find the manual or circular passages behind each need left open, for the officer to read", (),
+               "for every need still open after the checks")
+RECORD_QUERIES = {"name_record": "different surname name on documents marriage",
+                  "address_record": "address differences moved current address",
+                  "birth_date_record": "birth date differences"}
+
+
+def _rule_label(rule_id: str) -> Optional[str]:
+    r = lookup.policy().clause(rule_id)
+    return r.rules[0].label if r.found else None
+
+
+def search_query(need: Need, item_labels: tuple[str, ...] = ()) -> Optional[str]:
+    """A fixed query per need, built from policy labels only, never from a borrower's own words."""
+    if need.kind == "borrower_question":
+        return " ".join(item_labels) if item_labels else "questions from the borrower about results or timing"
+    key = need.key.split(":", 1)[1] if need.kind == "not_checked" else need.key.split(":", 1)[0]
+    return RECORD_QUERIES.get(key) or _rule_label(key)
+
+
+def attach_references(outcome: "PlanOutcome", timeline, reply_items: Optional[dict[str, tuple[str, ...]]] = None
+                      ) -> "PlanOutcome":
+    """Search the manual and circulars for each open need. Each distinct query is one logged lookup;
+    a need keeps the passage IDs only (never the text), and none when nothing relevant is found."""
+    import policy_search
+    seen: dict[str, tuple[str, ...]] = {}
+    needs = []
+    for n in outcome.open_needs:
+        q = search_query(n, (reply_items or {}).get(n.key, ()))
+        if q and q not in seen:
+            seen[q] = policy_search.search_policy(q, k=2, timeline=timeline).citations
+        needs.append(n.model_copy(update={"references": seen.get(q, ()) if q else ()}))
+    return outcome.model_copy(update={"open_needs": tuple(needs)})
+
+
 # ---------- plans ----------
 
 def plan_visit(iteration: int, trigger: Trigger, intake: process.CaseIntake, files: list[FileInfo],
@@ -171,6 +210,7 @@ def plan_visit(iteration: int, trigger: Trigger, intake: process.CaseIntake, fil
     add("compose_borrower_message", intake.applicant, "one message for everything the borrower can fix",
         condition="if anything is left for the borrower")
     add("assemble_loan_file", intake.case_id, "a cited file for the loan officer, whatever its status")
+    add(*SEARCH_STEP)
     reads = sum(1 for f in files if f.action == "read")
     owners = {o: sum(1 for n in prior_needs if n.owner == o) for o in ("agent", "borrower", "officer")}
     summary = (f"{len(prior_needs)} open need(s) (borrower {owners['borrower']}, agent {owners['agent']}, "
@@ -186,6 +226,8 @@ def plan_reply(iteration: int, reply_id: str, prior_needs: list[Need]) -> Plan:
         PlanStep(n=2, tool="answer_reply", target=reply_id, condition=None,
                  why="answer from the current file, cited; a reply changes no document, so nothing is re-checked",
                  citations=(reply_id,)),
+        PlanStep(n=3, tool=SEARCH_STEP[0], target=SEARCH_STEP[1], condition=SEARCH_STEP[4], why=SEARCH_STEP[2],
+                 citations=()),
     )
     return Plan(iteration=iteration, trigger="borrower_reply", needs=tuple(prior_needs), steps=steps,
                 summary=f"{len(prior_needs)} open need(s); read the reply and answer it, no document re-check")

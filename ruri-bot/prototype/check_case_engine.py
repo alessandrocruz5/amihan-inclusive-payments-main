@@ -40,6 +40,7 @@ _venv.ensure()
 
 import case_engine  # noqa: E402
 import lookup  # noqa: E402
+import policy_search  # noqa: E402
 import process  # noqa: E402
 import solution  # noqa: E402
 
@@ -60,6 +61,8 @@ def fail(k, m):
 def resolves(c: str, st: case_engine.CaseState) -> bool:
     if solution.CLAUSE_RE.fullmatch(c):
         return POL.clause(c).found
+    if policy_search.corpus().passage(c):  # a manual or circular passage found by policy search
+        return True
     target, _, field = c.partition("#")
     names = {Path(f).name for v in st.visits for f in v.files} | {Path(f).name for f in st.files}
     if target in names or (not field and target in names):
@@ -561,6 +564,39 @@ try:
                 and [p["plan"]["trigger"] for p in j["plans"]] == ["case_opened", "documents_submitted"]
                 and all(p["outcome"]["followed"] for p in j["plans"]) and j["loop"]["documents_reused"] > 0
                 and 'id="loopCard"' in page))
+    code, j, raw = call("GET", f"/v2/engine/cases/{eid}/metrics")
+    api.append(("metrics: per case", code == 200 and j["complete_at_first_review"] is True
+                and j["first_visit_items_resolved_in_one_return"] is True and j["officer_decision"] == "approved"
+                and j["return_visits"] == 1 and j["evidence"]["seconds_to_complete"] and "definitions" in j))
+    code, j, raw = call("GET", "/v2/metrics")
+    listed = call("GET", "/v2/engine/cases")[1]["cases"]
+    api.append(("metrics: pilot summary", code == 200 and j["summary"]["cases"] == len(listed) == len(j["cases"])
+                and j["synthetic"] is True))
+    with urllib.request.urlopen(URL + "/v2/metrics.csv") as resp:
+        body = resp.read().decode()
+        api.append(("metrics: CSV export", resp.headers["Content-Type"].startswith("text/csv")
+                    and body.startswith("case_id,") and len(body.strip().splitlines()) == len(listed) + 1))
+    api.append(("metrics: UI tab", 'id="view-metrics"' in page and "/v2/metrics" in page))
+
+    # policy search
+    code, j, raw = call("GET", "/v2/policy/search?q=tenant%20farmer%20without%20land%20title")
+    api.append(("policy: search", code == 200 and j["found"] and j["hits"][0]["passage_id"] == "MAN-AGRI-S2.2"))
+    code, j, raw = call("GET", "/v2/policy/search?q=basketball%20schedule")
+    api.append(("policy: off-topic finds nothing", code == 200 and j["found"] is False and j["hits"] == []))
+    api.append(("policy: empty query 400", call("GET", "/v2/policy/search?q=%20")[0] == 400))
+    code, j, raw = call("GET", "/v2/policy/passages/MAN-AGRI-S5.4")
+    api.append(("policy: passage", code == 200 and j["synthetic"] is True and "30 days" in j["text"]))
+    api.append(("policy: unknown passage 404", call("GET", "/v2/policy/passages/MAN-AGRI-S9.9")[0] == 404))
+    code, j, raw = call("GET", "/v2/policy/sources")
+    api.append(("policy: sources", code == 200 and [d["doc_id"] for d in j["documents"]] == ["MAN-AGRI"]))
+    code, j, raw = call("POST", f"/v2/engine/cases/{e17b}/policy-search", {"officer": "demo-officer", "q": "expired ID"})
+    logged = call("GET", f"/v2/engine/cases/{e17b}/events?kind=officer_search")[1]
+    api.append(("policy: officer search logged", code == 200 and j["hits"][0]["passage_id"] == "MAN-AGRI-S2.1"
+                and logged["verified"] and len(logged["events"]) == 1 and logged["events"][0]["payload"]["query"] == "expired ID"))
+    code, j, raw = call("GET", f"/v2/engine/cases/{e17b}")
+    api.append(("policy: needs carry passage ids, no passage text", code == 200
+                and any(n["references"] for n in j["open_needs"]) and "barangay hall" not in raw))
+    api.append(("policy: UI card", 'id="polCard"' in page and "/v2/policy/" in page))
 finally:
     if os.name == "nt":  # the venv python.exe is a launcher with a child process: stop the whole tree
         subprocess.run(["taskkill", "/PID", str(server.pid), "/T", "/F"], capture_output=True)

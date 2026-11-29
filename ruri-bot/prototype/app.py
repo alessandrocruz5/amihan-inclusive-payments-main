@@ -532,9 +532,11 @@ def _engine_view(st) -> JSONResponse:
         # the agent loop: one plan and outcome per iteration, what the file still needs, metrics
         "plans": list(st.plans), "open_needs": list(st.open_needs), "loop": st.loop,
     }
+    # metrics hold the officer's decision value, so they sit with what people recorded, unscanned
     return _guard(payload, officer={"officer_decision": st.officer_decision,
                                     "officer_actions": list(st.officer_actions), "open_request": st.open_request,
-                                    "replies": list(st.replies), "replies_for_officer": st.replies_for_officer})
+                                    "replies": list(st.replies), "replies_for_officer": st.replies_for_officer,
+                                    "metrics": eng.metrics(st.case_id).model_dump(mode="json")})
 
 
 class OpenCaseRequest(BaseModel):
@@ -631,6 +633,78 @@ def engine_officer_decision(case_id: str, body: OfficerDecisionRequest):
     eng, _ = _engine()
     return _engine_view(_engine_call(eng.record_officer_decision, case_id, body.officer, body.decision,
                                      body.loan_file_sha256, reason=body.reason, items=body.items))
+
+
+@app.get("/v2/engine/cases/{case_id}/metrics")
+def engine_case_metrics(case_id: str):
+    """Per-case process metrics, replayed from the audit log, with the events behind each figure."""
+    import metrics
+    eng, _ = _engine()
+    return {**_engine_call(eng.metrics, case_id).model_dump(mode="json"), "definitions": metrics.DEFINITIONS}
+
+
+# ---------- policy search (manual and circulars; policy_search.py) ----------
+# Passage text is returned only by these routes, as quoted source material for a person to read.
+# Agent output (loan files, plans, messages) carries passage IDs, never passage text.
+
+@app.get("/v2/policy/sources")
+def policy_sources():
+    import policy_search
+    c = policy_search.corpus()
+    return {"corpus_sha256": c.sha256, "documents": c.documents(),
+            "note": "The manual is a synthetic sample. No BSP circulars are loaded: see policy_docs/bsp/README.md."}
+
+
+@app.get("/v2/policy/search")
+def policy_search_route(q: str, k: int = 5, source: Optional[Literal["manual", "bsp_circular"]] = None):
+    """Unlogged search, for browsing without a case. Use the case route to log an officer's search."""
+    import policy_search
+    try:
+        return policy_search.corpus().search(q, k, [source] if source else None).model_dump(mode="json")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/v2/policy/passages/{passage_id}")
+def policy_passage(passage_id: str):
+    import policy_search
+    p = policy_search.corpus().passage(passage_id)
+    if p is None:
+        raise HTTPException(404, f"No passage {passage_id!r}.")
+    return p.model_dump(mode="json")
+
+
+class OfficerSearchRequest(BaseModel):
+    officer: str
+    q: str
+    k: int = 5
+
+
+@app.post("/v2/engine/cases/{case_id}/policy-search")
+def engine_policy_search(case_id: str, body: OfficerSearchRequest):
+    """An officer's search while reviewing a case: logged to the case's audit trail."""
+    eng, _ = _engine()
+    res = _engine_call(eng.record_officer_search, case_id, body.officer, body.q, k=max(1, min(body.k, 20)))
+    return res.model_dump(mode="json")
+
+
+@app.get("/v2/metrics")
+def pilot_metrics():
+    """Pilot summary over every case on this server, plus the per-case rows. Synthetic data only."""
+    import metrics
+    eng, _ = _engine()
+    rows = eng.all_metrics()
+    return {"synthetic": True, "summary": metrics.summary(rows), "definitions": metrics.DEFINITIONS,
+            "cases": [r.model_dump(mode="json") for r in rows]}
+
+
+@app.get("/v2/metrics.csv")
+def pilot_metrics_csv():
+    import metrics
+    from fastapi.responses import Response
+    eng, _ = _engine()
+    return Response(metrics.to_csv(eng.all_metrics()), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="ruribot_case_metrics.csv"'})
 
 
 @app.get("/v2/engine/cases/{case_id}/events")

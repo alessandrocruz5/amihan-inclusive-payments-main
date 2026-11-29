@@ -87,6 +87,17 @@ def _unreadable(note: str) -> dict:
             "farm_location": None, "amounts": dict(NO_AMOUNTS), "tamper_indicators": []}
 
 
+UPLOAD_GONE_NOTE = "earlier upload is no longer stored and its reading could not be reused: please upload it again"
+
+
+def unavailable_document(name: str, doc_type: str = "other") -> "ExtractedDocument":
+    """Stands in for an earlier upload whose bytes are gone (uploads live only in one server
+    process's temporary directory) and whose stored extraction is missing or changed: an
+    illegible document of the type it was last read as, so the Case asks the borrower for it again."""
+    ext = coerce({**_unreadable(UPLOAD_GONE_NOTE), "doc_type": doc_type})
+    return ExtractedDocument(**ext.model_dump(), file=name, reader="unavailable")
+
+
 def _text(v) -> Optional[str]:
     return v.strip() if isinstance(v, str) and v.strip() else None
 

@@ -24,6 +24,7 @@ import _venv
 _venv.ensure()
 
 import case_engine  # noqa: E402
+import case_store  # noqa: E402
 import lookup  # noqa: E402
 import policy_search  # noqa: E402
 import solution  # noqa: E402
@@ -134,7 +135,8 @@ except ValueError:
 shutil.rmtree(tmp, ignore_errors=True)
 
 # ---------- agent: references on open needs ----------
-store = Path(tempfile.mkdtemp(prefix="ruribot_polsearch_"))
+store_dir = Path(tempfile.mkdtemp(prefix="ruribot_polsearch_"))
+store = case_store.scratch_store(store_dir)  # a fresh Postgres schema when DATABASE_URL is set, else files in store_dir
 eng = case_engine.CaseEngine(store)
 st = eng.open_case("C10")
 refs = {n["key"]: tuple(n["references"]) for n in st.open_needs}
@@ -185,7 +187,7 @@ for name, fn in {
     except case_engine.DecisionGuardError:
         off[name + " refused"] = True
 off["replay identical"] = case_engine.CaseEngine(store).get(st.case_id) == eng.get(st.case_id)
-shutil.rmtree(store, ignore_errors=True)
+shutil.rmtree(store_dir, ignore_errors=True)
 for k, ok in {**agent, **off}.items():
     if not ok:
         fail(k)

@@ -1,0 +1,184 @@
+"""Case store contract (spec test seam 2).
+
+One suite, run against every Case store implementation. A store joins the suite by adding a
+parameter to the `kit` fixture: a factory that returns a StoreKit (the store plus two tamper
+hooks that change the stored timeline behind the store's back, the way an attacker with storage
+access would). Tests use only the CaseStore interface and case_store.verify_chain.
+"""
+from dataclasses import dataclass
+from typing import Callable
+
+import pytest
+
+import case_store
+from case_store import GENESIS, CaseStore, StaleHeadError
+
+
+@dataclass
+class StoreKit:
+    store: CaseStore
+    edit_event: Callable[[str, int], None]    # change the payload of event <seq> without re-hashing
+    delete_event: Callable[[str, int], None]  # remove event <seq> from the timeline
+
+
+def _file_kit(tmp_path) -> StoreKit:
+    import json
+    root = tmp_path / "file_store"
+    log = lambda cid: root / cid / "events.jsonl"  # noqa: E731
+
+    def rewrite(cid, fn):
+        lines = log(cid).read_text(encoding="utf-8").splitlines()
+        log(cid).write_text("".join(line + "\n" for line in fn(lines)), encoding="utf-8")
+
+    def edit(cid, seq):
+        def fn(lines):
+            ev = json.loads(lines[seq - 1])
+            ev["payload"] = {**ev["payload"], "n": -1}
+            lines[seq - 1] = json.dumps(ev)
+            return lines
+        rewrite(cid, fn)
+
+    def delete(cid, seq):
+        rewrite(cid, lambda lines: lines[:seq - 1] + lines[seq:])
+
+    return StoreKit(case_store.FileCaseStore(root), edit, delete)
+
+
+def _memory_kit(tmp_path) -> StoreKit:
+    from memory_store import MemoryCaseStore
+    s = MemoryCaseStore()
+
+    def edit(cid, seq):
+        s.rows[cid][seq - 1]["payload"] = {**s.rows[cid][seq - 1]["payload"], "n": -1}
+
+    def delete(cid, seq):
+        del s.rows[cid][seq - 1]
+
+    return StoreKit(s, edit, delete)
+
+
+# Ticket 02 adds "postgres" here (skipped unless TEST_DATABASE_URL is set).
+KITS = {"file": _file_kit, "memory": _memory_kit}
+
+
+@pytest.fixture(params=sorted(KITS))
+def kit(request, tmp_path) -> StoreKit:
+    return KITS[request.param](tmp_path)
+
+
+def _append(store: CaseStore, cid: str, n: int) -> dict:
+    """Append one event with payload {"n": n} on top of the current head."""
+    head = store.head(cid)
+    ev = case_store.chain_event(head, {"at": "2026-01-01T00:00:00+08:00", "case_id": cid, "visit": 1,
+                                       "actor": "system", "kind": "check", "source": "contract",
+                                       "citations": [], "payload": {"n": n}})
+    store.append(cid, ev, expected_prev_hash=head.hash)
+    return ev
+
+
+def test_append_and_read_back_in_order(kit):
+    s = kit.store
+    s.create("C01-aaaa1111", {"sample_case": "C01"})
+    written = [_append(s, "C01-aaaa1111", n) for n in range(5)]
+    assert s.events("C01-aaaa1111") == written
+    assert [e["seq"] for e in s.events("C01-aaaa1111")] == [1, 2, 3, 4, 5]
+
+
+def test_chain_head_advances_with_each_append(kit):
+    s = kit.store
+    s.create("C02-aaaa1111", {})
+    assert s.head("C02-aaaa1111") == (0, GENESIS)
+    first = _append(s, "C02-aaaa1111", 1)
+    assert s.head("C02-aaaa1111") == (1, first["hash"])
+    second = _append(s, "C02-aaaa1111", 2)
+    assert s.head("C02-aaaa1111") == (2, second["hash"])
+    assert second["prev_hash"] == first["hash"]
+
+
+def test_append_with_stale_previous_hash_is_refused(kit):
+    s = kit.store
+    s.create("C03-aaaa1111", {})
+    stale = s.head("C03-aaaa1111")
+    _append(s, "C03-aaaa1111", 1)
+    late = case_store.chain_event(stale, {"at": "x", "case_id": "C03-aaaa1111", "visit": 1, "actor": "system",
+                                          "kind": "check", "source": "contract", "citations": [], "payload": {}})
+    with pytest.raises(StaleHeadError):
+        s.append("C03-aaaa1111", late, expected_prev_hash=stale.hash)
+    assert len(s.events("C03-aaaa1111")) == 1
+    assert case_store.verify_chain(s, "C03-aaaa1111") == (True, [])
+
+
+def test_append_that_does_not_extend_the_claimed_head_is_refused(kit):
+    s = kit.store
+    s.create("C04-aaaa1111", {})
+    first = _append(s, "C04-aaaa1111", 1)
+    forged = {**first, "payload": {"n": 9}}  # replays seq 1 against the new head
+    with pytest.raises(StaleHeadError):
+        s.append("C04-aaaa1111", forged, expected_prev_hash=first["hash"])
+    assert s.events("C04-aaaa1111") == [first]
+
+
+def test_untouched_timeline_verifies(kit):
+    s = kit.store
+    s.create("C05-aaaa1111", {})
+    for n in range(4):
+        _append(s, "C05-aaaa1111", n)
+    assert case_store.verify_chain(s, "C05-aaaa1111") == (True, [])
+
+
+@pytest.mark.parametrize("seq", [1, 3])
+def test_verification_detects_a_tampered_event(kit, seq):
+    s = kit.store
+    s.create("C06-aaaa1111", {})
+    for n in range(4):
+        _append(s, "C06-aaaa1111", n)
+    kit.edit_event("C06-aaaa1111", seq)
+    ok, problems = case_store.verify_chain(s, "C06-aaaa1111")
+    assert not ok and any(f"event {seq}: content changed" in p for p in problems)
+
+
+@pytest.mark.parametrize("seq", [2, 4])
+def test_verification_detects_a_missing_event(kit, seq):
+    s = kit.store
+    s.create("C07-aaaa1111", {})
+    for n in range(4):
+        _append(s, "C07-aaaa1111", n)
+    kit.delete_event("C07-aaaa1111", seq)
+    ok, problems = case_store.verify_chain(s, "C07-aaaa1111")
+    assert not ok and problems
+
+
+def test_list_cases_and_existence(kit):
+    s = kit.store
+    assert s.list_case_ids() == []
+    assert not s.exists("C09-bbbb2222")
+    for cid in ("C09-bbbb2222", "C08-aaaa1111"):
+        s.create(cid, {})
+        _append(s, cid, 1)
+    assert s.list_case_ids() == ["C08-aaaa1111", "C09-bbbb2222"]
+    assert s.exists("C08-aaaa1111")
+    with pytest.raises(case_store.CaseExistsError):
+        s.create("C08-aaaa1111", {})
+
+
+def test_unknown_case_is_a_key_error(kit):
+    s = kit.store
+    for call in (lambda: s.events("C10-nope0000"), lambda: s.head("C10-nope0000"),
+                 lambda: _append(s, "C10-nope0000", 1)):
+        with pytest.raises(KeyError):
+            call()
+    assert case_store.verify_chain(s, "C10-nope0000")[0] is False
+
+
+def test_extraction_cache_round_trip(kit):
+    s = kit.store
+    s.create("C11-aaaa1111", {})
+    assert s.load_extraction("C11-aaaa1111", "abc_offline") is None
+    s.save_extraction("C11-aaaa1111", "abc_offline", '{"doc_type":"x"}')
+    assert s.load_extraction("C11-aaaa1111", "abc_offline") == '{"doc_type":"x"}'
+
+
+def test_from_env_selects_the_file_store_by_default(monkeypatch, tmp_path):
+    monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
+    s = case_store.from_env()
+    assert isinstance(s, case_store.FileCaseStore) and isinstance(s, CaseStore)

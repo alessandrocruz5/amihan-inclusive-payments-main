@@ -1,0 +1,57 @@
+"""An in-memory CaseStore for tests: proves the contract suite and the Case engine depend only on
+the CaseStore interface, not on files."""
+import copy
+import tempfile
+from pathlib import Path
+
+from case_store import CASE_ID_RE, GENESIS, CaseExistsError, Head, StaleHeadError
+
+
+class MemoryCaseStore:
+    def __init__(self):
+        self.rows: dict[str, list[dict]] = {}
+        self.heads: dict[str, Head] = {}
+        self.extractions: dict[tuple[str, str], str] = {}
+        self._uploads = Path(tempfile.mkdtemp(prefix="ruribot_mem_uploads_"))
+
+    def _known(self, case_id):
+        if case_id not in self.rows:
+            raise KeyError(f"unknown case {case_id!r}")
+
+    def create(self, case_id, meta):
+        if not CASE_ID_RE.fullmatch(case_id):
+            raise KeyError(f"bad case id {case_id!r}")
+        if case_id in self.rows:
+            raise CaseExistsError(case_id)
+        self.rows[case_id], self.heads[case_id] = [], Head(0, GENESIS)
+
+    def append(self, case_id, event, expected_prev_hash):
+        self._known(case_id)
+        head = self.heads[case_id]
+        if head.hash != expected_prev_hash or event.get("prev_hash") != head.hash or event.get("seq") != head.seq + 1:
+            raise StaleHeadError(case_id)
+        self.rows[case_id].append(copy.deepcopy(dict(event)))
+        self.heads[case_id] = Head(event["seq"], event["hash"])
+
+    def events(self, case_id):
+        self._known(case_id)
+        return copy.deepcopy(self.rows[case_id])
+
+    def head(self, case_id):
+        self._known(case_id)
+        return self.heads[case_id]
+
+    def exists(self, case_id):
+        return case_id in self.rows
+
+    def list_case_ids(self):
+        return sorted(self.rows)
+
+    def save_extraction(self, case_id, key, body):
+        self.extractions[(case_id, key)] = body
+
+    def load_extraction(self, case_id, key):
+        return self.extractions.get((case_id, key))
+
+    def upload_dir(self, case_id):
+        return self._uploads / case_id

@@ -1,0 +1,210 @@
+"""Case store: where each Case's hash-chained Case timeline is kept.
+
+The Case engine (case_engine.py) reads and writes timelines only through the CaseStore interface.
+Implementations:
+  - FileCaseStore: one directory per Case (events.jsonl + head.json), the local default.
+  - (ticket 02) a Postgres store, selected when a database URL is configured.
+
+The contract every store must meet is tests/test_case_store_contract.py (spec test seam 2):
+events read back in append order, the chain head advances with each append, an append whose
+expected previous hash is not the current head is refused (StaleHeadError), and verify_chain()
+detects a tampered or missing event.
+
+Events are plain dicts as written: seq, at, case_id, visit, actor, kind, source, citations,
+payload, prev_hash, hash. `hash` is the sha256 of the canonical JSON of every other field, so
+the chain can be recomputed from the stored rows alone. Stores never compute or change hashes;
+they store what they are given and refuse appends that do not extend the current head.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any, Mapping, NamedTuple, Optional, Protocol, runtime_checkable
+
+BASE = Path(__file__).parent
+GENESIS = "0" * 64
+CASE_ID_RE = re.compile(r"[A-Za-z0-9-]{3,64}")
+
+
+class Head(NamedTuple):
+    """The chain head of a Case: last seq and its hash. (0, GENESIS) before the first event."""
+    seq: int
+    hash: str
+
+
+class StaleHeadError(RuntimeError):
+    """An append whose expected previous hash is not the Case's current chain head."""
+
+
+class CaseExistsError(RuntimeError):
+    """create() for a case id that already exists."""
+
+
+def canon(obj) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+
+
+def sha(obj) -> str:
+    return hashlib.sha256(canon(obj).encode()).hexdigest()
+
+
+def chain_event(head: Head, fields: Mapping[str, Any]) -> dict:
+    """Build the next event on top of `head`: sets seq, prev_hash and hash."""
+    body = {**fields, "seq": head.seq + 1, "prev_hash": head.hash}
+    body.pop("hash", None)
+    return {**body, "hash": sha(body)}
+
+
+@runtime_checkable
+class CaseStore(Protocol):
+    def create(self, case_id: str, meta: Mapping[str, Any]) -> None:
+        """Register a new Case with no events. `meta` is the Case's summary (sample case,
+        applicant, ...); a store may keep it for listing but the timeline is the record.
+        Raises CaseExistsError if the id is taken, KeyError for a malformed id."""
+
+    def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
+        """Append one event. Refused with StaleHeadError unless expected_prev_hash is the
+        current head hash and the event extends it (seq = head.seq + 1, prev_hash = head.hash).
+        KeyError for an unknown Case."""
+
+    def events(self, case_id: str) -> list[dict]:
+        """Every stored event of the Case, in seq order, as written. KeyError if unknown."""
+
+    def head(self, case_id: str) -> Head:
+        """The recorded chain head. KeyError if unknown."""
+
+    def exists(self, case_id: str) -> bool: ...
+
+    def list_case_ids(self) -> list[str]:
+        """Every Case id, sorted."""
+
+    # Reading cache: a document's full extraction, kept outside the timeline. The timeline's
+    # extraction event records the sha256 of this body, so a changed body is never reused.
+    def save_extraction(self, case_id: str, key: str, body: str) -> None: ...
+
+    def load_extraction(self, case_id: str, key: str) -> Optional[str]: ...
+
+    def upload_dir(self, case_id: str) -> Path:
+        """A local directory for copies of a Case's uploaded documents (not the timeline)."""
+
+
+def verify_chain(store: CaseStore, case_id: str) -> tuple[bool, list[str]]:
+    """Recompute the hash chain from the stored events and compare with the recorded head."""
+    problems, prev = [], GENESIS
+    try:
+        raw = store.events(case_id)
+        head = store.head(case_id)
+    except (KeyError, ValueError) as e:
+        return False, [f"cannot read log: {e}"]
+    for i, e in enumerate(raw, start=1):
+        body = {k: v for k, v in e.items() if k != "hash"}
+        if e.get("seq") != i:
+            problems.append(f"event {i}: seq {e.get('seq')}")
+        if e.get("prev_hash") != prev:
+            problems.append(f"event {i}: chain broken (prev_hash)")
+        if sha(body) != e.get("hash"):
+            problems.append(f"event {i}: content changed (hash mismatch)")
+        prev = e.get("hash")
+    if head.seq != len(raw) or head.hash != prev:
+        problems.append(f"head says seq {head.seq}, log has {len(raw)} events: log truncated or head altered")
+    return not problems, problems
+
+
+# ---------- file store ----------
+
+class FileCaseStore:
+    """<root>/<case_id>/events.jsonl (append-only) + head.json, plus extractions/ and files/.
+    Not a production audit store: single host, no cross-process locking."""
+
+    def __init__(self, root: Path | str):
+        self.root = Path(root)
+        self.root.mkdir(parents=True, exist_ok=True)
+        gi = self.root / ".gitignore"
+        if not gi.exists():
+            gi.write_text("# audit logs of synthetic demo cases: never commit\n*\n")
+
+    def _dir(self, case_id: str) -> Path:
+        if not CASE_ID_RE.fullmatch(case_id):
+            raise KeyError(f"bad case id {case_id!r}")
+        return self.root / case_id
+
+    def _log(self, case_id: str) -> Path:
+        return self._dir(case_id) / "events.jsonl"
+
+    def _head_file(self, case_id: str) -> Path:
+        return self._dir(case_id) / "head.json"
+
+    def _known(self, case_id: str) -> Path:
+        p = self._log(case_id)
+        if not p.is_file():
+            raise KeyError(f"unknown case {case_id!r}")
+        return p
+
+    def create(self, case_id: str, meta: Mapping[str, Any]) -> None:
+        if self.exists(case_id):
+            raise CaseExistsError(f"case {case_id!r} exists")
+        self._dir(case_id).mkdir(parents=True, exist_ok=True)
+        self._log(case_id).touch()
+
+    def exists(self, case_id: str) -> bool:
+        try:
+            return self._log(case_id).is_file()
+        except KeyError:
+            return False
+
+    def events(self, case_id: str) -> list[dict]:
+        p = self._known(case_id)
+        return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def head(self, case_id: str) -> Head:
+        self._known(case_id)
+        h = self._head_file(case_id)
+        if not h.is_file():
+            return Head(0, GENESIS)
+        d = json.loads(h.read_text())
+        return Head(d.get("seq"), d.get("hash"))
+
+    def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
+        head = self.head(case_id)
+        if head.hash != expected_prev_hash or event.get("prev_hash") != head.hash or event.get("seq") != head.seq + 1:
+            raise StaleHeadError(f"case {case_id}: append does not extend the current head (seq {head.seq})")
+        with self._log(case_id).open("a", encoding="utf-8") as f:
+            f.write(canon(dict(event)) + "\n")
+        self._head_file(case_id).write_text(json.dumps({"seq": event["seq"], "hash": event["hash"]}))
+
+    def list_case_ids(self) -> list[str]:
+        return [d.name for d in sorted(self.root.iterdir()) if d.is_dir() and (d / "events.jsonl").is_file()]
+
+    def _ext(self, case_id: str, key: str) -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,160}", key):
+            raise KeyError(f"bad extraction key {key!r}")
+        return self._dir(case_id) / "extractions" / f"{key}.json"
+
+    def save_extraction(self, case_id: str, key: str, body: str) -> None:
+        p = self._ext(case_id, key)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if not p.is_file() or p.read_text(encoding="utf-8") != body:
+            p.write_text(body, encoding="utf-8")
+
+    def load_extraction(self, case_id: str, key: str) -> Optional[str]:
+        p = self._ext(case_id, key)
+        return p.read_text(encoding="utf-8") if p.is_file() else None
+
+    def upload_dir(self, case_id: str) -> Path:
+        return self._dir(case_id) / "files"
+
+
+# ---------- selection ----------
+
+def default_file_root() -> Path:
+    return Path(os.environ.get("CASE_STORE_DIR") or (BASE / ".case_store"))
+
+
+def from_env() -> CaseStore:
+    """The Case store for this process, chosen from the environment at call time.
+    Today: always the file store under CASE_STORE_DIR (default .case_store/).
+    Ticket 02 adds: a Postgres store whenever a database URL is configured."""
+    return FileCaseStore(default_file_root())

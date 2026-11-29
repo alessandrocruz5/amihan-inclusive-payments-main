@@ -19,6 +19,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 COOKIE = "ruri_session"
 SESSION_SECONDS = 10 * 3600  # one working day
 OPEN_PATHS = {"/login", "/healthz"}
+PAGE_PATHS = {"/", "/borrower"}  # the officer screen and the simulated Borrower view
 
 router = APIRouter()
 
@@ -63,19 +64,31 @@ WRONG = "That password is not right. Check it with the demo team and try again."
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in: RuriBot demo</title>
+<title>Sign in · RuriBot demo</title>
 <style>
-body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f6f6f3;color:#1a1a1a}
-main{max-width:22rem;margin:12vh auto;padding:0 16px}
-h1{font-size:1.25rem;margin:0 0 .25rem}p{margin:.25rem 0 1rem;color:#3d3d3d}
-label{display:block;font-weight:600;margin-bottom:.25rem}
-input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;border-radius:4px}
-input{border:1px solid #6b6b6b;background:#fff}
-button{margin-top:.75rem;border:0;background:#1d4f3a;color:#fff;font-weight:600;cursor:pointer}
-.err{color:#9b1c1c;font-weight:600}
-</style></head><body><main>
-<h1>RuriBot demo</h1>
-<p>Synthetic data only. Enter the shared demo password.</p>
+:root{color-scheme:light;--paper:#fff;--paper-2:#f4f4f1;--ink:#121212;--ink-2:#3d3d3a;--ink-3:#6a6a64;
+--red:#c8102e;--red-ink:#a50d25;--red-wash:#fbe9ec;--sans:"Helvetica Neue",Helvetica,Arial,system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink-2);font:16px/1.5 var(--sans)}
+::selection{background:var(--red-wash);color:var(--ink)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+.band{background:var(--red);color:var(--paper);min-height:54px;display:flex;align-items:center;padding:0 16px}
+.mark{font-weight:800;letter-spacing:.14em;text-transform:uppercase;font-size:15px}
+main{max-width:24rem;margin:10vh auto 64px;padding:0 16px}
+h1{font-size:32px;font-weight:800;letter-spacing:-.02em;line-height:1.05;color:var(--ink);margin:0 0 8px}
+p{margin:0 0 20px}
+form{border-top:1.5px solid var(--ink);padding-top:16px}
+label{display:block;font-weight:700;color:var(--ink);font-size:14px;margin-bottom:6px}
+input,button{font:inherit;width:100%;padding:11px 12px;border-radius:0}
+input{border:1.5px solid var(--ink);background:var(--paper);color:var(--ink);caret-color:var(--red)}
+button{margin-top:14px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);font-weight:600;cursor:pointer;transition:background-color .15s,border-color .15s}
+button:hover{background:var(--red);border-color:var(--red)}
+.err{color:var(--red-ink);font-weight:600;border:1.5px solid var(--red-ink);background:var(--red-wash);padding:12px 16px}
+</style></head><body>
+<header class="band"><span class="mark">RuriBot</span></header>
+<main>
+<h1>Sign in to the demo</h1>
+<p>Synthetic data only. Enter the shared demo password from the demo team.</p>
 {message}
 <form method="post" action="/login">
 <label for="password">Password</label>
@@ -123,7 +136,7 @@ async def middleware(request: Request, call_next):
     if valid_token(request.cookies.get(COOKIE)):
         return await call_next(request)
     wants_page = request.method == "GET" and (
-        request.url.path == "/" or "text/html" in request.headers.get("accept", ""))
+        request.url.path in PAGE_PATHS or "text/html" in request.headers.get("accept", ""))
     if wants_page:
         return RedirectResponse("/login", status_code=303)
     return JSONResponse(status_code=401, content={"detail": "Sign in to use the demo."})

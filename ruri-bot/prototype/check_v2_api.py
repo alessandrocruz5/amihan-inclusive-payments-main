@@ -101,8 +101,13 @@ if not check(code == 200, f"/status returned {code}: is the server running at {B
 check(st["mode"] in ("offline", "none"), f"server is in {st['mode']} mode; run it without ANTHROPIC_API_KEY")
 code, ctype, page = req("GET", "/")
 html = page.decode("utf-8", "replace")
-for marker in ('id="view-borrower"', 'id="view-officer"', 'id="view-v1"', 'id="lang"', 'id="simulate"', "/v2/queue"):
-    check(marker in html, f"index.html lacks {marker}")
+for marker in ('id="view-officer"', 'id="view-v1"', 'id="lang"', "/v2/queue", "/borrower?case="):
+    check(marker in html, f"officer screen lacks {marker}")
+code, ctype, page = req("GET", "/borrower")
+html = page.decode("utf-8", "replace")
+for marker in ('id="view-borrower"', 'id="simulate"', "Borrower view (simulated)"):
+    check(marker in html, f"Borrower view lacks {marker}")
+check("/officer-decision" not in html, "Borrower view carries officer decision controls")
 if st["mode"] == "offline":  # v1 needs DEMO_OFFLINE=1 or a key
     v1 = json.loads((HERE / "samples" / "expected.json").read_text())
     code, j = post_form("/check", [("applicant", v1["applicant"]), ("use_samples", "1")])

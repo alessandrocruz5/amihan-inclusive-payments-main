@@ -32,7 +32,7 @@ def test_mode_none_503(client):
 
 
 def test_unsupported_file_flagged(client, offline):
-    r = client.post("/check", data={"applicant": "Juan Dela Cruz"},
+    r = client.post("/check", data={"applicant": "Juan Dela Cruz", "synthetic_ack": "1"},
                     files=[("files", ("note.txt", b"hello", "text/plain"))])
     assert r.status_code == 200
     doc = r.json()["documents"]["note.txt"]

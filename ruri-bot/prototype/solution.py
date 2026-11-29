@@ -41,6 +41,7 @@ if __name__ == "__main__":  # run as a script: make sure we are inside the proje
 
 from pydantic import BaseModel, ConfigDict  # noqa: E402
 
+import caps
 import lookup
 import model_usage
 import process
@@ -330,6 +331,7 @@ class LiveText(_Strict):
 
 def claude_rewrite(draft: str, lang: str) -> str:
     import anthropic  # lazy: offline mode needs no SDK credentials
+    caps.take()  # reserve first: no room under the caps means no call (the template is sent)
     client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     prompt = (
         f"Rewrite this message from a rural bank to a borrower in {LANG_NAMES[lang]}. Plain, warm and short, "

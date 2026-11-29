@@ -34,6 +34,7 @@ if __name__ == "__main__":  # run as a script: make sure we are inside the proje
 
 from pydantic import BaseModel, ConfigDict  # noqa: E402
 
+import caps
 import lookup
 import model_usage
 from app import DOC_TYPES, MODEL, names_match, norm_tokens, sniff, to_block
@@ -162,6 +163,7 @@ class ReaderDeclined(Exception):
 
 def read_live(data: bytes, media: str) -> Extraction:
     import anthropic  # lazy: offline mode needs no SDK credentials
+    caps.take()  # reserve first: no room under the caps means no call (read_document marks it unreadable)
     client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     resp = client.messages.parse(
         model=MODEL, max_tokens=16000, output_format=Extraction,

@@ -4,11 +4,31 @@ function el(tag, text, cls) { const e = document.createElement(tag); if (text !=
 function cell(tr, text, cls) { const td = el('td', text, cls); tr.appendChild(td); return td; }
 function pill(status) { return el('span', status.replace(/_/g, ' '), 'pill ' + status); }
 function chips(list) { const s = el('span'); (list || []).forEach(c => s.appendChild(el('span', c, 'chip'))); return s; }
+// Readable errors, also when the answer is not JSON (the platform can refuse a large upload
+// with its own page before the app runs).
+const HTTP_TEXT = {
+  413: 'These files are too large together (4 MB limit). Send fewer or smaller files.',
+  429: 'The live reading limit has been reached. Try again later, or use the sample documents.',
+  503: 'Live reading is not available right now. Try again later, or use the sample documents.',
+};
+function errorText(status, j) {
+  const d = j && j.detail;
+  if (typeof d === 'string' && d) return d;
+  if (d) return JSON.stringify(d);
+  return HTTP_TEXT[status] || ('Something went wrong (HTTP ' + status + ').');
+}
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
   let j = null; try { j = await r.json(); } catch (_) {}
-  if (!r.ok) throw new Error((j && (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail))) || ('HTTP ' + r.status));
+  if (!r.ok) throw new Error(errorText(r.status, j));
   return j;
+}
+// The acknowledgement every upload of one's own files carries (sample sets need none).
+const ACK_TEXT = 'Tick "synthetic test documents only" before uploading.';
+function addAck(fd, box) {
+  if (!box.checked) { box.focus(); return false; }
+  fd.append('synthetic_ack', '1');
+  return true;
 }
 const LANG = { en:'English', tl:'Tagalog', ceb:'Cebuano', taglish:'Taglish', ilo:'Ilocano', hil:'Hiligaynon' };
 function langName(code) { return LANG[code] || code; }

@@ -496,7 +496,7 @@ try:
     code, j, raw = call("POST", "/v2/engine/cases", {"sample_case": "C17", "language": "taglish"})
     e17 = j["engine_case_id"] if code == 201 else "missing"
     img = (S / "followups/C17/04_barangay_clearance_v2.png").read_bytes()
-    code, j, raw = call("POST", f"/v2/engine/cases/{e17}/documents", files=[("clearance.png", img)])
+    code, j, raw = call("POST", f"/v2/engine/cases/{e17}/documents", form={"synthetic_ack": "1"}, files=[("clearance.png", img)])
     api.append(("upload copy of a sample", code == 200 and j["status"] == "ready_for_review"
                 and j["rounds"][1]["new_files"][0].startswith("visit2_")))
     code, j, raw = call("GET", "/v2/engine/cases")

@@ -64,6 +64,8 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
           <div class="grow"><label for="visitFiles">Upload documents</label><input id="visitFiles" type="file" multiple accept="image/*,application/pdf"></div>
           <button id="sendVisit" type="button">Send documents</button>
         </div>
+        <p class="datanotice" id="dataNotice"><b>Synthetic test documents only.</b> In live mode, uploaded documents are sent to Anthropic's Claude API to be read. This app does not store them. Never upload a real borrower's papers.</p>
+        <label class="ack" for="visitAck"><input id="visitAck" type="checkbox"> These are synthetic test documents only</label>
         <p class="note">Offline, only synthetic sample images can be read: uploaded copies of them work, other files come back unreadable. Sample follow-up images: <span id="fuLinks"></span></p>
       </section>
 
@@ -176,6 +178,7 @@ async function sendVisit(useSamples) {
   else {
     const fl = $('visitFiles').files;
     if (!fl.length) { $('err').textContent = 'Choose at least one document to send.'; return; }
+    if (!addAck(fd, $('visitAck'))) { $('err').textContent = ACK_TEXT; return; }
     [...fl].forEach(f => fd.append('files', f));
   }
   busy(true);

@@ -114,4 +114,9 @@ ul.cited li::before { content:""; position:absolute; left:0; top:.6em; width:7px
 /* thumbnails of uploaded documents */
 .thumbs { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
 .thumbs figure { margin:0; width:96px; font-size:12px; color:var(--ink-3); overflow-wrap:anywhere; }
+/* synthetic-data notice and acknowledgement at every upload place (ticket 06) */
+.datanotice { border:1.5px solid var(--amber); background:var(--amber-wash); color:#5e3300; padding:10px 14px; font-size:14px; max-width:60ch; margin:14px 0 0; }
+.datanotice b { color:#3d2100; }
+label.ack { display:flex; gap:10px; align-items:flex-start; font-weight:600; margin:12px 0 0; max-width:60ch; cursor:pointer; }
+label.ack input { flex:none; margin:1px 0 0; }
 .thumbs img { width:96px; height:64px; object-fit:cover; border:1px solid var(--hair); display:block; background:var(--paper-2); }

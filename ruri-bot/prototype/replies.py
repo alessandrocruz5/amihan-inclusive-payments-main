@@ -35,6 +35,7 @@ from typing import Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+import caps
 import lookup
 import solution
 
@@ -191,6 +192,7 @@ class _LiveReading(_Strict):
 def claude_read(text: str, keys: list[str]) -> list[dict]:
     import anthropic  # lazy: offline needs no SDK credentials
     from app import MODEL
+    caps.take()  # reserve first: no room under the caps means no call (keywords are used)
     client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     prompt = (
         "A rural-bank borrower replied to a request for loan documents. Split the reply into the claims it "

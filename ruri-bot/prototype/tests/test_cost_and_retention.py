@@ -83,7 +83,7 @@ def _model_calls(client, cid):
 def test_live_read_records_tokens_and_cost_on_the_case_timeline(client, store, fake_claude):
     cid = _open(client)
     before = len(_model_calls(client, cid))
-    r = client.post(f"/v2/engine/cases/{cid}/documents", files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
+    r = client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
     assert r.status_code == 200, r.text
 
     reads = [e for e in _model_calls(client, cid)[before:] if e["payload"]["call"] == "read_document"]
@@ -102,7 +102,7 @@ def _csv_row(client, cid):
 
 def test_every_live_call_is_costed_and_case_metrics_and_csv_carry_the_total(client, store, fake_claude):
     cid = _open(client)
-    client.post(f"/v2/engine/cases/{cid}/documents", files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
+    client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
     r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance tomorrow"})
     assert r.status_code == 200, r.text
 
@@ -124,14 +124,14 @@ def test_prices_are_configurable_and_an_unpriced_model_is_counted_not_guessed(cl
     import json
     monkeypatch.setenv("MODEL_PRICES_JSON", json.dumps({app.MODEL: {"input": 1.0, "output": 2.0}}))
     cid = _open(client)
-    client.post(f"/v2/engine/cases/{cid}/documents", files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
+    client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
     # 1000 x $1/M + 200 x $2/M = $0.0014 per call
     costs = [e["payload"]["cost_usd"] for e in _model_calls(client, cid)]
     assert costs and costs == pytest.approx([0.0014] * len(costs))
 
     monkeypatch.setenv("MODEL_PRICES_JSON", json.dumps({app.MODEL: {"note": "no rates"}}))
     cid = _open(client)
-    client.post(f"/v2/engine/cases/{cid}/documents", files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
+    client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
     m =client.get(f"/v2/engine/cases/{cid}/metrics").json()
     assert m["model_calls"] > 0 and m["unpriced_model_calls"] == m["model_calls"] and m["cost_usd"] == 0
 

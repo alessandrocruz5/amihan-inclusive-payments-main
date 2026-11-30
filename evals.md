@@ -1,0 +1,69 @@
+# RuriBot evals
+
+How to check the prototype works, and what counts as a pass. Everything here runs offline (no API key, no database) unless marked otherwise. Synthetic data only.
+
+Targets come from [CLAUDE.md](CLAUDE.md) "Evaluation Target": at least 18 of 20 loan files correct, 100% of altered documents flagged, zero unsupported claims, and a complete audit log per case.
+
+Run from `ruri-bot/prototype/` with the venv active (`.venv/Scripts/python` on Windows, `.venv/bin/python` on Mac/Linux). Set `DEMO_OFFLINE=1` so no live model is used.
+
+## 1. Test suite
+
+```bash
+DEMO_OFFLINE=1 .venv/bin/python -m pytest -q
+```
+
+Pass: all tests pass. Postgres-backed tests need `TEST_DATABASE_URL` or the embedded `pgserver` package.
+
+Last full run (Windows, Python 3.12): 181 passed, 3 failed, 43 errors. The failures and errors have not been investigated yet, so this is currently a **fail**.
+
+## 2. Offline check scripts
+
+Each script prints `PASS` or `FAIL` and exits non-zero on failure.
+
+| Script | What it checks | Pass means |
+|---|---|---|
+| `check_lookup.py` | Borrower, application and financial lookups | Every returned value matches `core_banking.json` exactly, and every citation resolves |
+| `check_process.py` | Document reading, cross-checks and completeness on 20 cases | At least 18/20 cases match `expected_20.json`; every altered document is flagged; no decisions made |
+| `check_solution.py` | Borrower messages and loan files | Messages are localised and cited; loan files fully cited; no decision wording; follow-ups close in one visit |
+| `check_case_engine.py` | Case timeline and engine behaviour | Stateful cases work; the audit log is append-only and tamper-evident; decision attempts are refused |
+| `check_planner.py` | Plan step in the agent loop | Every iteration is planned, followed, checked and logged |
+| `check_policy_search.py` | Policy search | Passages cite stable IDs; the right passage ranks first for each test question; off-topic questions return nothing |
+| `check_replies.py` | Borrower chat replies | Replies link to the right checklist item; answers cite a clause; officer-only replies are routed to an officer |
+| `check_metrics.py` | Per-case and pilot metrics | Durations and counts match hand-built logs; missing figures are empty, not guessed |
+| `check_recommendations.py` | Review recommendations | Income rule is framed as a review prompt; approve and decline need officer confirmation |
+| `check_application.py` | Borrower starts a case in chat | The application is logged as written; the loop runs; officer flow unchanged |
+
+Run them all:
+
+```bash
+for f in check_lookup check_process check_solution check_case_engine check_planner check_policy_search check_replies check_metrics check_recommendations check_application; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
+```
+
+Last run (Windows, Python 3.12, today): all 10 passed.
+
+## 3. Server checks
+
+These need the app running first:
+
+```bash
+DEMO_OFFLINE=1 .venv/bin/uvicorn app:app --port 8000
+```
+
+Then, in another terminal:
+
+```bash
+.venv/bin/python check_samples.py http://127.0.0.1:8000   # v1: six-document demo, must match samples/expected.json
+.venv/bin/python check_v2_api.py http://127.0.0.1:8000    # v2: 20 cases, 7 follow-up visits, uploads, queue and guards
+```
+
+Pass: both print `PASS`. Not run in the last session, because no server was running.
+
+## 4. Live mode (manual, costs money)
+
+Only with `ANTHROPIC_API_KEY` set, and never on a public preview. Not automated. Before relying on live results, check that real document photos are read correctly; this has not been tested yet.
+
+## Known gaps
+
+- Test-suite failures listed in section 1 are open.
+- Borrower chat replies and borrower-started applications do not require the synthetic-data acknowledgement, so typed text goes to the model in live mode.
+- No eval covers real documents; all data is synthetic.

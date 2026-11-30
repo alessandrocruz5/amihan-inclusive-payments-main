@@ -230,10 +230,14 @@ def read_live(name: str, data: bytes, media: str):
 
 
 def v1_sidecar_index() -> dict:
-    """sha256 of every v1 sample image (samples/) -> its recorded reading."""
+    """sha256 of every synthetic sample image (v1's samples/ and the v2 samples_20/ set) -> its
+    recorded reading, so a copy of any synthetic sample is read from its sidecar, not by the model."""
     if not hasattr(v1_sidecar_index, "cache"):
-        v1_sidecar_index.cache = {hashlib.sha256(p.read_bytes()).hexdigest(): p.with_suffix(".json")
-                                  for p in SAMPLES.glob("*.png") if p.with_suffix(".json").is_file()}
+        from case_engine import sample_sidecar_index
+        index = {hashlib.sha256(p.read_bytes()).hexdigest(): p.with_suffix(".json")
+                 for p in SAMPLES.glob("*.png") if p.with_suffix(".json").is_file()}
+        index.update(sample_sidecar_index())
+        v1_sidecar_index.cache = index
     return v1_sidecar_index.cache
 
 

@@ -70,10 +70,10 @@ PAGE = """<!doctype html>
 <title>Sign in · RuriBot demo</title>
 <link rel="stylesheet" href="/static/ruri.css">
 <style>
-main.signin{max-width:24rem;margin-top:10vh}
-main.signin form{border-top:1.5px solid var(--ink);padding-top:16px}
+main.signin{max-width:26rem;margin-top:8vh}
+main.signin form{background:var(--paper);border-radius:var(--r-lg);box-shadow:var(--shadow);padding:22px 24px}
 main.signin button{width:100%;justify-content:center;margin-top:14px}
-main.signin .err{border:1.5px solid var(--red-ink);background:var(--red-wash);padding:12px 16px;margin:0 0 20px}
+main.signin .err{border:1px solid var(--red-ink);border-radius:var(--r-sm);background:var(--red-wash);padding:12px 16px;margin:0 0 20px}
 </style></head><body>
 <header class="band"><div class="in"><span class="mark">RuriBot</span></div></header>
 <main class="signin">

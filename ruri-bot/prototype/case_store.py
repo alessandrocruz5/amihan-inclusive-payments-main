@@ -23,7 +23,12 @@ from __future__ import annotations
 
 import atexit
 import contextlib
-import fcntl
+try:  # POSIX file locks; Windows uses msvcrt instead (see FileCaseStore._locked)
+    import fcntl
+    msvcrt = None
+except ModuleNotFoundError:  # Windows
+    fcntl = None
+    import msvcrt
 import hashlib
 import json
 import os
@@ -222,12 +227,21 @@ class FileCaseStore:
     @contextlib.contextmanager
     def _locked(self, case_id: str):
         self._known(case_id)
-        with (self._dir(case_id) / ".lock").open("a") as lf:
-            fcntl.flock(lf, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(lf, fcntl.LOCK_UN)
+        with (self._dir(case_id) / ".lock").open("a+") as lf:
+            if fcntl is not None:  # Linux / macOS
+                fcntl.flock(lf, fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(lf, fcntl.LOCK_UN)
+            else:  # Windows: lock the first byte (locking past the end of an empty file is allowed)
+                lf.seek(0)
+                msvcrt.locking(lf.fileno(), msvcrt.LK_LOCK, 1)  # retries for about 10 s, then raises OSError
+                try:
+                    yield
+                finally:
+                    lf.seek(0)
+                    msvcrt.locking(lf.fileno(), msvcrt.LK_UNLCK, 1)
 
     def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
         with self._locked(case_id):

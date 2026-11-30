@@ -92,16 +92,18 @@ CASE_STATUSES = ("open", "incomplete", "flagged", "ready_for_review")  # agent s
 EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "check", "gap", "flag",
                "status_changed", "borrower_message", "loan_file_assembled", "officer_viewed", "officer_decision",
                "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search", "model_call",
-               "live_call_refused")
+               "live_call_refused", "application_received")
 MODEL_CALL_KEYS = {"call", "model", *model_usage.TOKEN_FIELDS, "cost_usd"}  # tokens and estimated cost only
 REFUSAL_KEYS = {"call", "reason", "calls_needed", "detail"}  # which call, why, how many: no names or files
 PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
 PERSON_KINDS = {"officer_viewed": "officer", "officer_decision": "officer", "officer_search": "officer",
-                "borrower_reply": "borrower"}
+                "borrower_reply": "borrower", "application_received": "borrower"}
 OFFICER_KINDS = ("officer_viewed", "officer_decision", "officer_search")  # the only kinds actor "officer" may write
 OFFICER_SEARCH_KEYS = {"officer", "query", "corpus_sha256", "hits"}
-BORROWER_KINDS = ("documents_submitted", "borrower_reply")  # the only kinds actor "borrower" may write
+BORROWER_KINDS = ("documents_submitted", "borrower_reply", "application_received")  # the only kinds actor "borrower" may write
 BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
+APPLICATION_KEYS = {"text", "channel", "language"}  # the borrower's own application message, as written
+OPENED_VIA = ("officer_screen", "borrower_chat")
 REPLY_ANSWER_SOURCE = "replies.answer"
 OFFICER_DECISIONS = ("approved", "declined", "more_info_requested")
 FINAL_DECISIONS = ("approved", "declined")
@@ -168,6 +170,8 @@ class CaseState(_Strict):
     plans: tuple[dict, ...] = ()            # every loop iteration: {visit, at, seq, plan, outcome}
     open_needs: tuple[dict, ...] = ()       # what the file still needs, from the latest plan outcome
     loop: dict = {}                         # loop metrics for pilot reporting
+    opened_via: str = "officer_screen"      # who started the Case: an officer, or the borrower applying by chat
+    application: Optional[dict] = None      # the borrower's application message, as written (borrower_chat only)
 
 
 class DecisionGuardError(ValueError):
@@ -282,6 +286,12 @@ class CaseEngine:
             if set(payload) != OFFICER_SEARCH_KEYS or not isinstance(payload["query"], str) \
                     or not 0 < len(payload["query"]) <= 500:
                 raise DecisionGuardError(f"officer_search payload must be {sorted(OFFICER_SEARCH_KEYS)}, query 1-500 chars")
+            return
+        if kind == "application_received":
+            # The borrower's own words when they apply: checked for shape, not wording (like a reply).
+            if set(payload) != APPLICATION_KEYS or not isinstance(payload["text"], str)                     or not 0 < len(payload["text"]) <= replies.MAX_REPLY or payload["channel"] not in ("chat", "sms"):
+                raise DecisionGuardError(f"application_received payload must be {sorted(APPLICATION_KEYS)}, "
+                                         f"text 1-{replies.MAX_REPLY} chars, channel chat or sms")
             return
         if kind == "borrower_reply":
             # The borrower's own words, kept exactly as written: checked for shape, not wording.
@@ -553,10 +563,19 @@ class CaseEngine:
 
     # ----- public API -----
     def open_case(self, sample_case: str, language: Optional[str] = None, reader: str = "offline",
-                  message_mode: str = "offline", actor: str = "borrower") -> CaseState:
+                  message_mode: str = "offline", actor: str = "borrower",
+                  application_text: Optional[str] = None, channel: str = "chat") -> CaseState:
+        """Open a Case. With `application_text` the borrower started it by applying in chat: their
+        words are logged as written ("application_received", actor borrower) right after
+        case_opened, and the agent loop then runs on the first visit as usual."""
         intake = process.load_case(sample_case)  # KeyError for unknown cases
         if language is not None and language not in solution.LANG_NAMES:
             raise ValueError(f"unsupported language {language!r}")
+        if application_text is not None:
+            application_text = application_text.strip()
+            if not 0 < len(application_text) <= replies.MAX_REPLY:
+                raise ValueError(f"the application message must be 1-{replies.MAX_REPLY} characters")
+        opened_via = "borrower_chat" if application_text is not None else "officer_screen"
         as_of = date.fromisoformat(json.loads((SAMPLES_20 / "cases.json").read_text())["as_of"])
         case_id = f"{sample_case}-{uuid.uuid4().hex[:8]}"
         self.purge_expired()  # opportunistic retention: before the new Case exists, so it is never a candidate
@@ -571,7 +590,12 @@ class CaseEngine:
                           "application_id": intake.application_id, "product": intake.product,
                           "preferred_language": intake.preferred_language, "language": language,
                           "reader": reader, "message_mode": message_mode, "as_of": as_of.isoformat(),
-                          "intake_ref": intake.ref, **versions})
+                          "intake_ref": intake.ref, "opened_via": opened_via, **versions})
+            if application_text is not None:
+                self._append(case_id, 1, "borrower", "application_received", f"borrower.{channel}",
+                             [f"{intake.ref}.application_id"],
+                             {"text": application_text, "channel": channel,
+                              "language": language or intake.preferred_language})
             self._append(case_id, 1, actor, "documents_submitted", f"{actor}.upload",
                          [Path(f).name for f in intake.files],
                          {"files": self._describe(intake.files), "superseded": []})
@@ -789,6 +813,7 @@ class CaseEngine:
         decision, actions, open_request = "pending", [], None
         reply_log, last_view_seq = [], 0
         plans, open_needs = [], []
+        application = None
         visits: dict[int, dict] = {}
         for e in evs:
             v = visits.setdefault(e.visit, {"visit": e.visit, "new_files": (), "superseded": (), "message": None})
@@ -811,6 +836,8 @@ class CaseEngine:
                 if plans:
                     plans[-1]["outcome"] = e.payload
                     open_needs = e.payload["open_needs"]
+            elif e.kind == "application_received":
+                application = {**e.payload, "at": e.at, "seq": e.seq}
             elif e.kind == "borrower_reply":
                 reply_log.append({**e.payload, "visit": e.visit, "at": e.at, "seq": e.seq, "reading": None, "answer": None})
             elif e.kind == "reply_interpreted":
@@ -847,7 +874,8 @@ class CaseEngine:
                          officer_decision=decision, officer_actions=tuple(actions), open_request=open_request,
                          replies=tuple(reply_log), replies_for_officer=len(pending),
                          pending_questions=tuple(pending), plans=tuple(plans), open_needs=tuple(open_needs),
-                         loop=_loop_metrics(plans, open_needs))
+                         loop=_loop_metrics(plans, open_needs),
+                         opened_via=o.get("opened_via", "officer_screen"), application=application)
 
     def metrics(self, case_id: str) -> metrics_mod.CaseMetrics:
         """Per-case metrics, replayed from the Case timeline (see metrics.py)."""

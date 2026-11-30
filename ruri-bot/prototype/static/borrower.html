@@ -6,16 +6,19 @@
 <title>Borrower view (simulated) · RuriBot</title>
 <link rel="stylesheet" href="/static/ruri.css">
 <style>
-  .sim { color:var(--paper); }
-  .simnote { border:1.5px solid var(--ink); background:var(--paper-2); padding:12px 16px; font-size:14px; color:var(--ink); margin:0 0 20px; }
-  .chat { display:flex; flex-direction:column; gap:12px; }
-  .bubble { max-width:92%; padding:12px 16px; border:1px solid var(--hair); background:var(--paper); }
-  .bubble.bank { align-self:flex-start; background:var(--paper-2); }
-  .bubble.borrower { align-self:flex-end; border:1.5px solid var(--ink); }
-  .bubble .who { font-size:12.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--ink-3); margin-bottom:4px; }
-  .bubble pre { background:transparent; border:0; padding:0; }
-  .samples { display:flex; flex-wrap:wrap; gap:6px; }
+  main.wide { max-width:1240px; }
+  .layout > * { min-width:0; }  /* the quick-reply row scrolls instead of widening the page */
+  .layout { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); gap:20px clamp(16px, 2.4vw, 28px); align-items:start; }
+  @media (max-width:900px) { .layout { grid-template-columns:minmax(0, 1fr); } }
+  .side > .sheet + .sheet { margin-top:16px; }
+  .hero .simnote { color:rgba(255,255,255,.85); font-size:14px; margin:0; max-width:70ch; }
+  .hero .simnote b { color:var(--paper); }
   #fuLinks a { margin-right:8px; font-family:var(--mono); font-size:13px; overflow-wrap:anywhere; }
+  /* what the bank needs: one row per document, readable at a glance */
+  #checklist td { font-size:15.5px; color:var(--ink); }
+  #checklist td:last-child { text-align:right; white-space:nowrap; }
+  .applycard { max-width:760px; }
+  .applycard textarea { font-size:16.5px; line-height:1.55; }
 </style>
 <script>
 // Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
@@ -32,51 +35,79 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     <div class="end"><a class="btn" id="back" href="/">Back to officer screen</a></div>
   </div>
 </header>
-<main class="narrow">
-  <p class="simnote"><b>Simulated.</b> A presenter plays the borrower here to show what the borrower would see. No real borrower uses this screen, and it takes synthetic documents only.</p>
+<section class="hero compact" aria-labelledby="heroTitle">
+  <div class="in">
+    <div>
+      <p class="eyebrow">Borrower view · <b>simulated</b></p>
+      <h1 id="heroTitle">Apply for a farm loan in your own language.</h1>
+      <p class="lede" id="heroLede">Send the bank a message. RuriBot checks your documents and tells you everything still needed, so you can bring it all in one visit. A loan officer makes every decision.</p>
+      <p class="simnote"><b>Simulated.</b> A presenter plays the borrower here to show what the borrower would see. No real borrower uses this screen, and it takes synthetic documents only.</p>
+    </div>
+  </div>
+</section>
+<main class="wide">
   <div id="banner" hidden></div>
 
   <section id="view-borrower">
     <div id="empty" hidden>
-      <h1>No Case open</h1>
-      <p class="lede">Open a Case on the <a href="/">officer screen</a>, then choose <b>Borrower view (simulated)</b> on its Loan file.</p>
-    </div>
-    <div id="caseBox" hidden>
-      <h1 id="who"></h1>
-      <p class="note" id="caseMeta"></p>
-
-      <section class="sheet" aria-labelledby="hChat">
-        <h2 id="hChat">Messages</h2>
-        <div class="chat" id="chat"></div>
-      </section>
-
-      <section class="sheet" id="needBox" aria-labelledby="hNeed">
-        <h2 id="hNeed">What the bank needs</h2>
-        <div class="tablewrap"><table><thead><tr><th>Document</th><th>Status</th></tr></thead><tbody id="checklist"></tbody></table></div>
-      </section>
-
-      <section class="sheet" id="visit" aria-labelledby="hVisit" hidden>
-        <h2 id="hVisit">Bring or send documents</h2>
+      <section class="sheet applycard" id="applyBox" aria-labelledby="hApply">
+        <h2 id="hApply">Start my application</h2>
         <div class="row top">
-          <button id="simulate" class="alt" type="button">Simulate return visit (sample documents)</button>
+          <div class="grow"><label for="applyWho">Synthetic borrower</label><select id="applyWho"></select></div>
+          <div class="grow"><label for="applyLang">My language</label>
+            <select id="applyLang">
+              <option value="">My usual language</option><option value="en">English</option><option value="tl">Tagalog</option>
+              <option value="ceb">Cebuano</option><option value="taglish">Taglish</option>
+              <option value="ilo">Ilocano (falls back to Tagalog offline)</option><option value="hil">Hiligaynon (falls back to Tagalog offline)</option>
+            </select></div>
         </div>
-        <div class="row">
-          <div class="grow"><label for="visitFiles">Upload documents</label><input id="visitFiles" type="file" multiple accept="image/*,application/pdf"></div>
-          <button id="sendVisit" type="button">Send documents</button>
+        <label for="applyText" style="margin-top:14px">My message to the bank</label>
+        <textarea id="applyText" rows="3" maxlength="1000"></textarea>
+        <p class="note">Your first visit sends this synthetic borrower's sample documents with the message. Synthetic borrowers only: never type a real person's details.</p>
+        <div class="row" style="margin-top:8px"><button id="sendApply" type="button">Send application</button></div>
+      </section>
+      <p class="note">A loan officer can also open a Case on the <a href="/">officer screen</a> and choose <b>Borrower view (simulated)</b> on its Loan file.</p>
+    </div>
+
+    <div id="caseBox" class="layout" hidden>
+      <section class="phone" aria-labelledby="who">
+        <div class="top">
+          <div class="avatar" aria-hidden="true">R</div>
+          <div><b id="who"></b><small id="caseMeta"></small></div>
         </div>
-        <p class="datanotice" id="dataNotice"><b>Synthetic test documents only.</b> In live mode, uploaded documents are sent to Anthropic's Claude API to be read. This app does not store them. Never upload a real borrower's papers.</p>
-        <label class="ack" for="visitAck"><input id="visitAck" type="checkbox"> These are synthetic test documents only</label>
-        <p class="note">Offline, only synthetic sample images can be read: uploaded copies of them work, other files come back unreadable. Sample follow-up images: <span id="fuLinks"></span></p>
+        <h2 id="hChat" class="sr" hidden>Messages</h2>
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="composer" id="replyBox" aria-labelledby="hReply">
+          <label id="hReply" for="replyText">Reply to the bank</label>
+          <div class="samples" id="replySamples"></div>
+          <div class="send">
+            <textarea id="replyText" rows="1" maxlength="1000" placeholder="e.g. Dadalhin ko po bukas ang clearance."></textarea>
+            <button id="sendReply" type="button">Send</button>
+          </div>
+          <p class="note" style="margin:8px 0 0">RuriBot answers questions about what to bring, citing the bank's checklist. Anything it cannot answer goes to a loan officer. A reply never changes the file: documents do.</p>
+        </div>
       </section>
 
-      <section class="sheet" id="replyBox" aria-labelledby="hReply">
-        <h2 id="hReply">Reply to the bank</h2>
-        <div class="samples" id="replySamples"></div>
-        <label for="replyText" style="margin-top:12px">Your message</label>
-        <textarea id="replyText" rows="2" maxlength="1000" placeholder="e.g. Dadalhin ko po bukas ang clearance."></textarea>
-        <div class="row" style="margin-top:8px"><button id="sendReply" type="button">Send reply</button></div>
-        <p class="note">RuriBot answers questions about what to bring, citing the bank's checklist. Anything it cannot answer goes to a loan officer. A reply never changes the file: documents do.</p>
-      </section>
+      <div class="side">
+        <section class="sheet" id="needBox" aria-labelledby="hNeed">
+          <h2 id="hNeed">What the bank needs</h2>
+          <div class="tablewrap"><table><thead><tr><th>Document</th><th style="text-align:right">Status</th></tr></thead><tbody id="checklist"></tbody></table></div>
+        </section>
+
+        <section class="sheet" id="visit" aria-labelledby="hVisit" hidden>
+          <h2 id="hVisit">Bring or send documents</h2>
+          <div class="row top">
+            <button id="simulate" class="alt" type="button">Simulate return visit (sample documents)</button>
+          </div>
+          <div class="row">
+            <div class="grow"><label for="visitFiles">Upload documents</label><input id="visitFiles" type="file" multiple accept="image/*,application/pdf"></div>
+            <button id="sendVisit" type="button">Send documents</button>
+          </div>
+          <p class="datanotice" id="dataNotice"><b>Synthetic test documents only.</b> In live mode, uploaded documents are sent to Anthropic's Claude API to be read. This app does not store them. Never upload a real borrower's papers.</p>
+          <label class="ack" for="visitAck"><input id="visitAck" type="checkbox"> These are synthetic test documents only</label>
+          <p class="note">Offline, only synthetic sample images can be read: uploaded copies of them work, other files come back unreadable. Sample follow-up images: <span id="fuLinks"></span></p>
+        </section>
+      </div>
     </div>
     <div id="err" class="err" role="alert"></div>
   </section>
@@ -87,7 +118,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 let current = null;
 const caseId = new URLSearchParams(location.search).get('case');
 
-function busy(on) { ['simulate', 'sendVisit', 'sendReply'].forEach(id => $(id).disabled = on); }
+function busy(on) { ['simulate', 'sendVisit', 'sendReply', 'sendApply'].forEach(id => $(id).disabled = on); }
 function bubble(who, cls) { const b = el('div', null, 'bubble ' + cls); b.appendChild(el('div', who, 'who')); return b; }
 function reviewNote(m) {
   return m.needs_translation_review ? el('p', 'Sent in ' + langName(m.language_used) + ': no ' + langName(m.language_requested) + ' template. Needs translation review.', 'note') : null;
@@ -98,7 +129,7 @@ function thumbs(sampleId, names) {
     const f = el('figure');
     if (!/^visit\d+_/.test(n)) { const img = document.createElement('img'); img.loading = 'lazy'; img.alt = n;
       img.src = '/v2/cases/' + encodeURIComponent(sampleId) + '/files/' + encodeURIComponent(n); f.appendChild(img); }
-    f.appendChild(el('figcaption', n)); d.appendChild(f);
+    const fc = el('figcaption', n); fc.title = n; f.appendChild(fc); d.appendChild(f);
   });
   return d;
 }
@@ -109,9 +140,15 @@ function show(j) {
   $('empty').hidden = true; $('caseBox').hidden = false;
   $('back').href = '/?open=' + encodeURIComponent(j.engine_case_id);
   $('who').textContent = j.case.applicant;
-  $('caseMeta').textContent = 'Case ' + j.engine_case_id + ' · synthetic borrower';
+  $('caseMeta').textContent = 'Chat with your bank · Case ' + j.engine_case_id + ' · synthetic borrower';
+  $('heroTitle').textContent = 'Hi, ' + j.case.applicant.split(' ')[0] + '. Here is your loan application.';
+  $('heroLede').textContent = "Read the bank's messages below. The checklist next to the chat shows every document still needed, so you can bring them all in one visit. A loan officer makes every decision.";
   const chat = $('chat'); chat.replaceChildren();
   const sid = j.case.case_id;
+  if (j.application) {  // the borrower started this Case by applying in chat: their words, as written
+    const a = bubble('You · application' + (j.application.channel === 'sms' ? ' (SMS)' : ''), 'borrower');
+    a.appendChild(el('div', j.application.text)); chat.appendChild(a);
+  }
   j.rounds.forEach(r => {
     const up = bubble(r.round === 1 ? 'You · first visit' : 'You · visit ' + r.round, 'borrower');
     const names = r.round === 1 ? r.files : r.new_files;
@@ -146,6 +183,7 @@ function show(j) {
         }
       });
   });
+  chat.scrollTop = chat.scrollHeight;  // newest message in view
   const last = j.rounds[j.rounds.length - 1];
   const tb = $('checklist'); tb.replaceChildren();
   last.loan_file.document_matrix.forEach(row => {
@@ -164,10 +202,46 @@ function show(j) {
   else fu.textContent = 'none for this case.';
 }
 
+// Applying by chat: the borrower starts the Case (diagram: Borrower -> "Applies" -> 1 Plan).
+const APPLY_TEXT = {
+  en: 'Good day. I would like to apply for a farm production loan. I am sending my documents now.',
+  tl: 'Magandang araw po. Gusto ko pong mag-apply ng pautang para sa aking sakahan. Ipinapadala ko na po ang aking mga dokumento.',
+  ceb: 'Maayong adlaw. Gusto unta ko mo-apply og pautang para sa akong uma. Ipadala na nako ang akong mga dokumento.',
+  taglish: 'Hi po, gusto ko sanang mag-apply ng farm loan. Sinend ko na po yung documents ko.',
+  ilo: 'Naimbag nga aldaw. Kayat ko koma ti agaplay iti pautang para iti talonko. Ipatulodko itan dagiti dokumentok.',
+  hil: 'Maayong adlaw. Gusto ko unta mag-aplay sang pautang para sa akon uma. Ginapadala ko na ang akon mga dokumento.',
+};
+let applyCases = [];
+function applyLang() { const c = applyCases.find(x => x.case_id === $('applyWho').value); return $('applyLang').value || (c && c.preferred_language) || 'en'; }
+function prefill() { $('applyText').value = APPLY_TEXT[applyLang()] || APPLY_TEXT.en; }
+async function loadApply() {
+  try {
+    applyCases = (await getJSON('/v2/cases')).cases;
+    const sel = $('applyWho'); sel.replaceChildren();
+    applyCases.forEach(c => { const o = el('option', c.case_id + ' - ' + c.applicant + ' (' + langName(c.preferred_language) + ')'); o.value = c.case_id; sel.appendChild(o); });
+    prefill();
+  } catch (e) { $('err').textContent = 'Could not load synthetic borrowers: ' + e.message; }
+}
+$('applyWho').onchange = prefill;
+$('applyLang').onchange = prefill;
+$('sendApply').onclick = async () => {
+  const text = $('applyText').value.trim();
+  $('err').textContent = '';
+  if (!text) { $('err').textContent = 'Write a short message to the bank first.'; return; }
+  busy(true);
+  try {
+    const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sample_case: $('applyWho').value, language: $('applyLang').value || null, application_text: text, channel: 'chat' }) });
+    history.replaceState(null, '', '/borrower?case=' + encodeURIComponent(j.engine_case_id));
+    show(j);
+  } catch (e) { $('err').textContent = e.message; }
+  finally { busy(false); }
+};
+
 async function load() {
-  if (!caseId) { $('empty').hidden = false; return; }
+  if (!caseId) { $('empty').hidden = false; loadApply(); return; }
   try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(caseId))); }
-  catch (e) { $('empty').hidden = false; $('err').textContent = 'Could not open case ' + caseId + ': ' + e.message; }
+  catch (e) { $('empty').hidden = false; loadApply(); $('err').textContent = 'Could not open case ' + caseId + ': ' + e.message; }
 }
 
 async function sendVisit(useSamples) {

@@ -6,19 +6,19 @@
 <title>Loan officer · RuriBot</title>
 <link rel="stylesheet" href="/static/ruri.css">
 <style>
-  .tabs { display:flex; gap:4px 18px; flex-wrap:wrap; margin:0 0 20px; border-bottom:1.5px solid var(--ink); }
-  .tabs button { background:transparent; color:var(--ink-2); border:0; border-bottom:3px solid transparent; padding:10px 2px 8px; margin-bottom:-1.5px; font-weight:600; }
-  .tabs button:hover { background:transparent; color:var(--ink); border-bottom-color:var(--hair); }
-  .tabs button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--red); }
-  .picker { background:var(--paper-2); border:1.5px solid var(--ink); padding:16px; margin-bottom:24px; }
+  .tabs { display:inline-flex; gap:4px; flex-wrap:wrap; margin:8px 0 20px; padding:5px; background:var(--paper); border-radius:999px; box-shadow:var(--shadow); }
+  .tabs button { background:transparent; color:var(--ink-2); border:0; padding:10px 18px; font-weight:600; box-shadow:none; }
+  .tabs button:hover { background:var(--paper-2); color:var(--ink); box-shadow:none; }
+  .tabs button[aria-selected=true] { background:var(--ink); color:var(--paper); }
+  .picker { background:var(--paper); border:1px solid rgba(18,18,18,.07); border-radius:var(--r-lg); box-shadow:var(--shadow); padding:20px; margin-bottom:24px; }
   .picker .note { margin:10px 0 0; }
   .split { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); gap:0 clamp(24px, 3vw, 44px); align-items:start; }
   @media (max-width:980px) { .split { grid-template-columns:minmax(0, 1fr); } }
   #lf, .sheet { scroll-margin-top:70px; }
-  .filehead { border-top:1.5px solid var(--ink); padding:18px 0 8px; }
+  .filehead { background:var(--paper); border-radius:var(--r-lg); box-shadow:var(--shadow); border-left:6px solid var(--red); padding:20px 24px 16px; margin-bottom:16px; }
   .filehead h2 { font-size:clamp(24px, 2.6vw, 32px); font-weight:800; letter-spacing:-.015em; line-height:1.1; margin:0; }
-  .decision { display:inline-block; margin:12px 0 0; padding:12px 16px; border:1.5px solid var(--ink); background:var(--paper-2); color:var(--ink); font-size:14px; }
-  .flag, .reply, .act { border:1px solid var(--hair); padding:12px 16px; margin-bottom:10px; background:var(--paper); }
+  .decision { display:inline-block; margin:12px 0 0; padding:12px 16px; border:1px solid var(--hair); border-radius:var(--r-sm); background:var(--paper-2); color:var(--ink); font-size:14px; }
+  .flag, .reply, .act { border:1px solid var(--hair); border-left-width:4px; border-radius:var(--r-sm); padding:12px 16px; margin-bottom:10px; background:var(--paper); }
   .flag { border-color:var(--amber); } .flag.tamper { border-color:var(--red-ink); }
   .flag .k { margin-bottom:6px; } .flag .k .pill { margin-right:8px; }
   .reply.officer { border-color:var(--amber); }
@@ -29,14 +29,14 @@
   .opts label, .items label { display:inline-flex; align-items:center; gap:8px; font-weight:400; margin:0; cursor:pointer; color:var(--ink); font-size:15px; }
   .items label { display:flex; align-items:flex-start; margin-bottom:8px; }
   .items input { margin-top:2px; flex:none; }
-  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); border-top:1.5px solid var(--ink); border-left:1px solid var(--hair); margin:6px 0 10px; }
-  .tile { border-right:1px solid var(--hair); border-bottom:1px solid var(--hair); padding:12px 16px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:10px; margin:6px 0 12px; }
+  .tile { background:var(--paper-2); border-radius:var(--r); padding:14px 16px; }
   .tile .v { font:700 20px/1.2 var(--mono); color:var(--ink); font-variant-numeric:tabular-nums; }
   .tile .l { font-size:13px; color:var(--ink-2); margin-top:2px; }
   .tile .ev { font:11.5px/1.35 var(--mono); color:var(--ink-3); margin-top:4px; overflow-wrap:anywhere; }
   dl dt { font-weight:700; color:var(--ink); margin-top:8px; } dl dd { margin:0; color:var(--ink-2); font-size:14px; }
-  .pagefoot { border-top:1.5px solid var(--ink); padding-top:12px; margin-top:8px; }
-  #drop { border:1.5px dashed var(--ink); padding:22px; text-align:center; color:var(--ink-2); margin-top:14px; background:var(--paper-2); }
+  .pagefoot { border-top:1px solid var(--band); padding-top:12px; margin-top:16px; }
+  #drop { border:1.5px dashed var(--hair); border-radius:var(--r); padding:22px; text-align:center; color:var(--ink-2); margin-top:14px; background:var(--paper-2); }
   #drop.over { border-style:solid; border-color:var(--red); background:var(--red-wash); }
   #names { margin:10px 0 0; padding-left:18px; color:var(--ink-2); font-size:14px; text-align:left; }
   .loopneed { margin-bottom:6px; }
@@ -46,9 +46,9 @@
   /* Higala handoff: where the Officer decision sits */
   /* stacked: it sits in the narrow decision column */
   .handoff { display:flex; flex-direction:column; gap:2px; margin:4px 0 12px; max-width:60ch; }
-  .handoff > span:not(.arrow) { border:1px solid var(--hair); padding:8px 10px; background:var(--paper-2); font-weight:700; font-size:14px; color:var(--ink); }
+  .handoff > span:not(.arrow) { border:1px solid var(--hair); border-radius:var(--r-sm); padding:8px 12px; background:var(--paper-2); font-weight:700; font-size:14px; color:var(--ink); }
   .handoff small { display:block; font-weight:400; color:var(--ink-3); font-size:12.5px; margin-top:2px; }
-  .handoff .you { border:1.5px solid var(--ink); background:var(--paper); }
+  .handoff .you { border:1.5px solid var(--red); background:var(--red-wash); }
   .handoff .arrow { padding-left:12px; line-height:1.2; color:var(--ink-3); font-family:var(--mono); }
   label.check { display:flex; gap:10px; align-items:flex-start; font-weight:600; margin:0 0 14px; cursor:pointer; font-size:15px; }
   label.check input { flex:none; margin:1px 0 0; }
@@ -73,12 +73,33 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
   <div class="in">
     <a class="mark" href="/">RuriBot</a>
     <span class="screen">Loan officer</span>
-    <div class="end"><span class="screen" style="font-weight:400">The agent prepares; a person decides.</span></div>
+    <div class="end"><span class="screen" style="font-weight:400">The agent prepares; a person decides.</span>
+      <a class="btn" href="/borrower">Borrower view (simulated)</a></div>
   </div>
 </header>
+<section class="hero" aria-labelledby="hHero">
+  <div class="in">
+    <div>
+      <p class="eyebrow">Loan file assembly for <b>rural banks and cooperatives</b></p>
+      <h1 id="hHero">Agri loan files, complete in one visit.</h1>
+      <p class="lede">RuriBot collects every document in one visit, checks it, and hands a <b>cited Loan file</b> to the loan officer. Only a person records the Officer decision.</p>
+      <div class="cta">
+        <button id="heroDemo" type="button">Start the guided demo</button>
+        <a class="link" href="#picker">Open a synthetic case →</a>
+      </div>
+    </div>
+    <div class="looptiles" aria-label="The agent loop">
+      <div class="t"><i>1</i><b>Plan</b><span>What does this file still need?</span></div>
+      <div class="t"><i>2</i><b>Act</b><span>Look up records, search policy, read documents</span></div>
+      <div class="t"><i>3</i><b>Check</b><span>Complete, consistent, every point cited</span></div>
+      <div class="t"><i>4</i><b>Ask</b><span>Only what's missing, in the borrower's language</span></div>
+      <div class="t"><i>5</i><b>Loan file</b><span>Summary and items to verify, all cited</span></div>
+      <div class="t person"><i>✓</i><b>Officer decides</b><span>After Higala's underwriting rules</span></div>
+    </div>
+    <div class="trust"><span>Synthetic data only</span><span>Every statement cited</span><span>Full Case timeline</span><span>A person decides</span></div>
+  </div>
+</section>
 <main>
-  <h1>Agri loan files</h1>
-  <p class="lede">RuriBot collects every document in one visit, checks it, and hands a <b>cited Loan file</b> to the loan officer. Only a person records the Officer decision.</p>
   <div id="banner" hidden></div>
 
   <!-- guided demo: the whole Agent loop, one step at a time, on synthetic case C10 -->
@@ -121,7 +142,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     <div class="grid2">
       <section class="sheet" aria-labelledby="hOpen">
         <h2 id="hOpen">Open cases on this server</h2>
-        <div class="tablewrap"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Visits</th><th class="hide-sm">Events</th><th class="hide-sm">Views</th><th>Decision</th></tr></thead>
+        <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Visits</th><th class="hide-sm">Events</th><th class="hide-sm">Views</th><th>Decision</th></tr></thead>
           <tbody id="sessions"><tr><td colspan="7" class="note">None yet.</td></tr></tbody></table></div>
         <p class="note">Click a row to review that case.</p>
       </section>
@@ -523,6 +544,7 @@ async function demoStep() {
 }
 $('demoStart').onclick = () => { demoIx = -1; $('demoNext').hidden = false; demoStep(); };
 $('demoNext').onclick = demoStep;
+$('heroDemo').onclick = () => { $('demo').scrollIntoView({ behavior: 'smooth', block: 'start' }); if (demoIx < 0) $('demoStart').click(); };
 
 // ---------- policy search: passage text is shown here, quoted, for the officer to read ----------
 function passageBox(p, extra) {
@@ -686,6 +708,13 @@ function renderLoop() {
 
 function renderReplies() {
   const box = $('lfReplies'); box.replaceChildren();
+  if (current.application) {  // the borrower started this Case in chat: their words, as written
+    const d = el('div', null, 'reply');
+    d.appendChild(el('div', 'Application · applied by ' + (current.application.channel === 'sms' ? 'SMS' : 'chat') + ' in ' +
+      langName(current.application.language) + ' · ' + current.application.at.replace('T', ' ').slice(0, 19), 'note'));
+    d.appendChild(el('div', current.application.text));
+    box.appendChild(d);
+  }
   if (!current.replies.length) { box.appendChild(el('p', 'No chat replies from the borrower yet.', 'note')); return; }
   current.replies.slice().reverse().forEach(x => {
     const rd = x.reading || { links: [], officer_reasons: [], needs_officer: false, interpreter: '?' };
@@ -714,7 +743,7 @@ function renderReplies() {
 function show(j) {
   current = j; roundIx = j.rounds.length - 1;
   $('case').value = j.case.case_id;
-  $('readerNote').textContent = 'Case ' + j.engine_case_id + ' · reader: ' + j.reader + ' · messages: ' +
+  $('readerNote').textContent = 'Case ' + j.engine_case_id + (j.case.opened_via === 'borrower_chat' ? ' · started by the borrower in chat' : '') + ' · reader: ' + j.reader + ' · messages: ' +
     (j.message_mode === 'live' ? 'Claude rewrite (validated)' : 'templates') + ' · as of ' + j.as_of +
     ' · Case timeline: ' + j.audit.events + ' events' + (j.audit.verified ? ', chain verified' : ', CHAIN BROKEN');
   $('toBorrower').href = '/borrower?case=' + encodeURIComponent(j.engine_case_id);

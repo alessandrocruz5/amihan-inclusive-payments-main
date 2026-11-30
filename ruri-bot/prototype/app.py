@@ -458,7 +458,7 @@ import shutil  # noqa: E402
 import tempfile  # noqa: E402
 from typing import Literal, Optional  # noqa: E402
 
-from pydantic import BaseModel  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
 
 SAMPLES_20 = BASE / "samples_20"
 V2_LANGS = ("en", "tl", "ceb", "taglish", "ilo", "hil")
@@ -719,7 +719,7 @@ def _engine_view(st) -> JSONResponse:
         "engine_case_id": st.case_id,
         "case": {"case_id": st.sample_case, "applicant": st.applicant, "borrower_id": st.borrower_id,
                  "application_id": st.application_id, "preferred_language": st.preferred_language,
-                 "followup_available": st.sample_case in _followups()},
+                 "followup_available": st.sample_case in _followups(), "opened_via": st.opened_via},
         "as_of": st.as_of.isoformat(), "reader": st.reader, "message_mode": st.message_mode,
         "policy_sha": st.policy_sha, "prompt_sha": st.prompt_sha,  # versions the Case was opened with
         "status": st.status, "status_history": [list(h) for h in st.status_history],
@@ -735,6 +735,7 @@ def _engine_view(st) -> JSONResponse:
     # metrics hold the officer's decision value, so they sit with what people recorded, unscanned
     return _guard(payload, officer={"officer_decision": st.officer_decision,
                                     "officer_actions": list(st.officer_actions), "open_request": st.open_request,
+                                    "application": st.application,
                                     "replies": list(st.replies), "replies_for_officer": st.replies_for_officer,
                                     "metrics": eng.metrics(st.case_id).model_dump(mode="json")})
 
@@ -742,6 +743,10 @@ def _engine_view(st) -> JSONResponse:
 class OpenCaseRequest(BaseModel):
     sample_case: str
     language: Optional[Literal["en", "tl", "ceb", "taglish", "ilo", "hil"]] = None
+    # set when the borrower starts the Case by applying in chat (the Borrower view); the officer
+    # screen leaves it out. Logged as written on the Case timeline, never rewritten.
+    application_text: Optional[str] = Field(None, max_length=1000)
+    channel: Literal["chat", "sms"] = "chat"
 
 
 class OfficerViewRequest(BaseModel):
@@ -768,7 +773,8 @@ def engine_open(request: Request, body: OpenCaseRequest):
     _case_or_404(body.sample_case)
     msg_mode = "live" if mode() == "live" else "offline"
     st = with_live_budget(request, _engine_call, eng.open_case, body.sample_case, language=body.language,
-                          reader=v2_reader(), message_mode=msg_mode)
+                          reader=v2_reader(), message_mode=msg_mode,
+                          application_text=body.application_text, channel=body.channel)
     resp = _engine_view(st)
     resp.status_code = 201
     return resp

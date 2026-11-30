@@ -273,6 +273,96 @@ def test_every_store_keeps_the_case_summary_given_at_creation(kit):
         s.meta("C99-nothere01")
 
 
+# ---------- append_many: one atomic write for a chain of events ----------
+
+def _chain(head, cid: str, ns) -> list[dict]:
+    """Events with payload {"n": n} for each n, each extending the one before, starting on `head`."""
+    out = []
+    for n in ns:
+        ev = case_store.chain_event(head, {"at": "2026-01-01T00:00:00+08:00", "case_id": cid, "visit": 1,
+                                           "actor": "system", "kind": "check", "source": "contract",
+                                           "citations": [f"c{n}"], "payload": {"n": n, "nested": {"x": [n, 0.5]}}})
+        out.append(ev)
+        head = case_store.Head(ev["seq"], ev["hash"])
+    return out
+
+
+def test_append_many_lands_an_ordered_chain_that_verifies(kit):
+    s = kit.store
+    s.create("C15-aaaa1111", {})
+    first = _append(s, "C15-aaaa1111", 0)
+    batch = _chain(s.head("C15-aaaa1111"), "C15-aaaa1111", range(1, 6))
+    s.append_many("C15-aaaa1111", batch, expected_prev_hash=first["hash"])
+    assert s.events("C15-aaaa1111") == [first, *batch]
+    assert s.head("C15-aaaa1111") == (6, batch[-1]["hash"])
+    assert case_store.verify_chain(s, "C15-aaaa1111") == (True, [])
+    _append(s, "C15-aaaa1111", 9)  # a later single append extends the batch
+    assert case_store.verify_chain(s, "C15-aaaa1111") == (True, [])
+
+
+@pytest.mark.parametrize("break_at", ["gap_in_seq", "broken_link", "first_does_not_extend"])
+def test_append_many_refuses_a_broken_chain_and_writes_nothing(kit, break_at):
+    s = kit.store
+    s.create("C16-aaaa1111", {})
+    first = _append(s, "C16-aaaa1111", 0)
+    batch = _chain(s.head("C16-aaaa1111"), "C16-aaaa1111", range(1, 5))
+    if break_at == "gap_in_seq":
+        batch = batch[:2] + batch[3:]
+    elif break_at == "broken_link":
+        batch[2] = {**batch[2], "prev_hash": "f" * 64}
+    else:
+        batch = batch[1:]
+    with pytest.raises(StaleHeadError):
+        s.append_many("C16-aaaa1111", batch, expected_prev_hash=first["hash"])
+    assert s.events("C16-aaaa1111") == [first]
+    assert s.head("C16-aaaa1111") == (1, first["hash"])
+
+
+def test_append_many_on_a_stale_head_is_refused_and_writes_nothing(kit):
+    s = kit.store
+    s.create("C17-aaaa1111", {})
+    stale = s.head("C17-aaaa1111")
+    moved = _append(s, "C17-aaaa1111", 0)
+    with pytest.raises(StaleHeadError):
+        s.append_many("C17-aaaa1111", _chain(stale, "C17-aaaa1111", range(1, 4)), expected_prev_hash=stale.hash)
+    assert s.events("C17-aaaa1111") == [moved]
+    assert case_store.verify_chain(s, "C17-aaaa1111") == (True, [])
+
+
+def test_append_many_to_an_unknown_case_is_a_key_error(kit):
+    with pytest.raises(KeyError):
+        kit.store.append_many("C18-nope0000", _chain(case_store.Head(0, GENESIS), "C18-nope0000", [1]),
+                              expected_prev_hash=GENESIS)
+
+
+def test_concurrent_append_many_to_one_case_exactly_one_wins(kit):
+    import threading
+    s = kit.store
+    s.create("C19-aaaa1111", {})
+    head = s.head("C19-aaaa1111")
+    racers = 6
+    start, results = threading.Barrier(racers), []
+
+    def race(n):
+        batch = _chain(head, "C19-aaaa1111", range(n * 10, n * 10 + 4))
+        start.wait()
+        try:
+            s.append_many("C19-aaaa1111", batch, expected_prev_hash=head.hash)
+            results.append(n)
+        except StaleHeadError:
+            results.append("stale")
+
+    threads = [threading.Thread(target=race, args=(n,)) for n in range(racers)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    winners = [r for r in results if r != "stale"]
+    assert len(winners) == 1 and results.count("stale") == racers - 1
+    assert [e["payload"]["n"] for e in s.events("C19-aaaa1111")] == list(range(winners[0] * 10, winners[0] * 10 + 4))
+    assert case_store.verify_chain(s, "C19-aaaa1111") == (True, [])
+
+
 def test_from_env_fails_closed_on_vercel_without_a_database(monkeypatch, tmp_path):
     monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
     monkeypatch.setenv("VERCEL_ENV", "preview")

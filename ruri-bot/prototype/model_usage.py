@@ -131,9 +131,25 @@ def live_call(call: str, model: str, make: Callable[[], T]) -> T:
         if sink is not None:
             sink.add("live_call_refused", refusal(call, e))
         raise
-    resp = make()
+    try:
+        resp = make()
+    except Exception as e:
+        record_failure(call, model, e)  # reserved and attempted: it belongs on the Case timeline
+        raise
     record(call, model, resp)  # billed even when the model then declines or the output is unusable
     return resp
+
+
+def record_failure(call: str, model: str, exc: Exception) -> dict:
+    """Report a live model call that was reserved and attempted but raised (API error, timeout).
+    Zero tokens and cost; only the error class is kept, never its message (it can carry detail
+    from the provider)."""
+    rec = {"call": call, "model": model, **{f: 0 for f in TOKEN_FIELDS}, "cost_usd": 0.0,
+           "failed": type(exc).__name__}
+    sink = _sink.get()
+    if sink is not None:
+        sink.add("model_call", rec)
+    return rec
 
 
 def record(call: str, model: str, resp: Any) -> dict:

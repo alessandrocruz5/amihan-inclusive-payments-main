@@ -258,6 +258,7 @@ class CaseEngine:
             store = case_store.FileCaseStore(store)
         self.store: CaseStore = store
         self._lock = threading.RLock()
+        self._heads: dict[str, "case_store.Head"] = {}  # last head this process wrote, per Case
 
     # ----- storage: every timeline read and write goes through self.store -----
     def exists(self, case_id: str) -> bool:
@@ -288,9 +289,12 @@ class CaseEngine:
                     or not 0 < len(payload["text"]) <= replies.MAX_REPLY:
                 raise DecisionGuardError(f"borrower_reply payload must be {sorted(BORROWER_REPLY_KEYS)}, text 1-{replies.MAX_REPLY} chars")
             return
-        if kind == "model_call" and (set(payload) != MODEL_CALL_KEYS or payload["call"] not in model_usage.CALLS
+        if kind == "model_call" and (set(payload) - {"failed"} != MODEL_CALL_KEYS
+                                     or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,80}", str(payload.get("failed", "ok")))
+                                     or payload["call"] not in model_usage.CALLS
                                      or actor != model_usage.CALLS[payload["call"]][0]):
-            raise DecisionGuardError(f"model_call payload must be {sorted(MODEL_CALL_KEYS)}, written by its step's actor")
+            raise DecisionGuardError(f"model_call payload must be {sorted(MODEL_CALL_KEYS)} (plus 'failed': an error "
+                                     "class name, for a call that raised), written by its step's actor")
         if kind == "live_call_refused" and (set(payload) != REFUSAL_KEYS or actor != "system"
                                             or payload["call"] not in model_usage.CALLS
                                             or payload["reason"] not in model_usage.REFUSAL_REASONS.values()):
@@ -318,17 +322,27 @@ class CaseEngine:
         payload = payload or {}
         self._guard(kind, payload, citations, actor)
         with self._lock:
-            head = self.store.head(case_id)
-            body = case_store.chain_event(head, {
-                "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
-                "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
-                "citations": list(dict.fromkeys(citations)), "payload": payload})
-            ev = Event.model_validate(body)  # validate before writing
-            try:
-                self.store.append(case_id, body, expected_prev_hash=head.hash)
-            except case_store.StaleHeadError as e:
-                raise CaseConflictError(f"case {case_id} changed while this step ran; try again") from e
-            return ev
+            # The head this process last wrote is reused, so a step costs one store round trip, not
+            # two. If another process moved the head since, the store refuses the append; the head
+            # is then read fresh and the event built again, once: the same behaviour as reading
+            # the head first. A second refusal is a real concurrent change.
+            cached = self._heads.get(case_id)
+            for attempt in (0, 1):
+                head = cached if (attempt == 0 and cached is not None) else self.store.head(case_id)
+                body = case_store.chain_event(head, {
+                    "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
+                    "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
+                    "citations": list(dict.fromkeys(citations)), "payload": payload})
+                ev = Event.model_validate(body)  # validate before writing
+                try:
+                    self.store.append(case_id, body, expected_prev_hash=head.hash)
+                except case_store.StaleHeadError as e:
+                    self._heads.pop(case_id, None)
+                    if attempt == 0 and cached is not None:
+                        continue
+                    raise CaseConflictError(f"case {case_id} changed while this step ran; try again") from e
+                self._heads[case_id] = case_store.Head(body["seq"], body["hash"])
+                return ev
 
     @contextlib.contextmanager
     def _metered(self, case_id: str, visit: int):

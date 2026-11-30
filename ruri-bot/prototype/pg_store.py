@@ -2,8 +2,8 @@
 
 Selected by case_store.from_env() whenever DATABASE_URL is set. Keeps the same contract as the
 file store (tests/test_case_store_contract.py): each event row stores seq, prev_hash and its own
-hash exactly as the Case engine wrote them; an append runs in one transaction that locks the
-Case's row in `cases` (the chain head), so two concurrent appends to one Case cannot both succeed.
+hash exactly as the Case engine wrote them; an append is one statement that locks the Case's row in
+`cases` (the chain head), so two concurrent appends to one Case cannot both succeed.
 
 No document bytes are stored. Extractions (JSON text) live in `case_extractions`; uploaded files
 live only for the request that brought them.
@@ -94,12 +94,20 @@ class PostgresCaseStore:
 
     def __init__(self, url: str):
         self.url = url
-        self._local = threading.local()
+        # One connection shared by all threads of this process. Opening a connection to Neon costs
+        # a TLS handshake (~0.5 s); per-thread connections paid it on every worker thread of every
+        # cold instance. Every write is a single autocommit statement, so sharing is safe;
+        # psycopg serialises statements on a connection. Migrations use their own connection.
+        self._conn_obj: Optional[psycopg.Connection] = None
+        self._open_lock = threading.Lock()
 
     def _conn(self) -> psycopg.Connection:
-        c = getattr(self._local, "conn", None)
+        c = self._conn_obj
         if c is None or c.closed or c.broken:
-            c = self._local.conn = _connect(self.url)
+            with self._open_lock:
+                c = self._conn_obj
+                if c is None or c.closed or c.broken:
+                    c = self._conn_obj = _connect(self.url)
         return c
 
     @staticmethod
@@ -143,34 +151,48 @@ class PostgresCaseStore:
         return self._head_row(self._conn(), case_id)
 
     def events(self, case_id: str) -> list[dict]:
-        c = self._conn()
-        with c.transaction():  # one snapshot for the existence check and the rows
-            self._head_row(c, case_id)
-            rows = c.execute(f"SELECT {', '.join(EVENT_FIELDS)} FROM case_events WHERE case_id = %s ORDER BY seq",
-                             (case_id,)).fetchall()
-        return [dict(zip(EVENT_FIELDS, r)) for r in rows]
+        self._check_id(case_id)
+        # One statement (one snapshot): the Case row joined to its events, so an unknown Case is
+        # told apart from a Case with no events without a second round trip.
+        cols = ", ".join(f"e.{f}" for f in EVENT_FIELDS)
+        rows = self._conn().execute(
+            f"SELECT c.case_id, {cols} FROM cases c LEFT JOIN case_events e ON e.case_id = c.case_id "
+            "WHERE c.case_id = %s ORDER BY e.seq", (case_id,)).fetchall()
+        if not rows:
+            raise KeyError(f"unknown case {case_id!r}")
+        return [dict(zip(EVENT_FIELDS, r[1:])) for r in rows if r[1] is not None]
+
+    # One round trip per event: lock the head row, insert the event only if it extends that head,
+    # and move the head, all in one autocommit statement. A concurrent append to the same Case
+    # waits on the row lock, then sees the moved head (READ COMMITTED re-check) and inserts nothing.
+    _APPEND = (
+        "WITH h AS (SELECT head_seq, head_hash FROM cases WHERE case_id = %(case_id)s FOR UPDATE), "
+        "ins AS (INSERT INTO case_events (seq, at, case_id, visit, actor, kind, source, citations, payload, "
+        "prev_hash, hash) SELECT %(seq)s, %(at)s, %(case_id)s, %(visit)s, %(actor)s, %(kind)s, %(source)s, "
+        "%(citations)s::json, %(payload)s::json, %(prev_hash)s, %(hash)s FROM h "
+        "WHERE h.head_hash = %(expected)s AND h.head_hash = %(prev_hash)s AND h.head_seq + 1 = %(seq)s "
+        "RETURNING seq), "
+        "upd AS (UPDATE cases SET head_seq = %(seq)s, head_hash = %(hash)s "
+        "WHERE case_id = %(case_id)s AND EXISTS (SELECT 1 FROM ins)) "
+        "SELECT (SELECT count(*) FROM h), (SELECT count(*) FROM ins), (SELECT max(head_seq) FROM h)")
 
     def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
         extra = set(event) - set(EVENT_FIELDS)
         if extra:
             raise ValueError(f"event has fields the store does not keep: {sorted(extra)}")
-        c = self._conn()
+        self._check_id(case_id)
+        params = {"case_id": case_id, "seq": event.get("seq"), "at": event.get("at"), "visit": event.get("visit"),
+                  "actor": event.get("actor"), "kind": event.get("kind"), "source": event.get("source"),
+                  "citations": canon(event.get("citations")), "payload": canon(event.get("payload")),
+                  "prev_hash": event.get("prev_hash"), "hash": event.get("hash"), "expected": expected_prev_hash}
         try:
-            with c.transaction():
-                head = self._head_row(c, case_id, lock=True)  # waits for any other append to this Case
-                if (head.hash != expected_prev_hash or event.get("prev_hash") != head.hash
-                        or event.get("seq") != head.seq + 1):
-                    raise StaleHeadError(f"case {case_id}: append does not extend the current head (seq {head.seq})")
-                c.execute(
-                    "INSERT INTO case_events (seq, at, case_id, visit, actor, kind, source, citations, payload, "
-                    "prev_hash, hash) VALUES (%s, %s, %s, %s, %s, %s, %s, %s::json, %s::json, %s, %s)",
-                    (event["seq"], event["at"], case_id, event["visit"], event["actor"], event["kind"],
-                     event["source"], canon(event["citations"]), canon(event["payload"]),
-                     event["prev_hash"], event["hash"]))
-                c.execute("UPDATE cases SET head_seq = %s, head_hash = %s WHERE case_id = %s",
-                          (event["seq"], event["hash"], case_id))
+            found, inserted, head_seq = self._conn().execute(self._APPEND, params).fetchone()
         except errors.UniqueViolation as e:  # backstop: the row lock should already prevent this
             raise StaleHeadError(f"case {case_id}: seq {event.get('seq')} already written") from e
+        if not found:
+            raise KeyError(f"unknown case {case_id!r}")
+        if not inserted:
+            raise StaleHeadError(f"case {case_id}: append does not extend the current head (seq {head_seq})")
 
     def list_case_ids(self) -> list[str]:
         return [r[0] for r in self._conn().execute("SELECT case_id FROM cases ORDER BY case_id")]
@@ -198,18 +220,16 @@ class PostgresCaseStore:
         return row[0] if row else None
 
     def purge_created_before(self, cutoff) -> list[str]:
-        """One transaction: lock the old Cases' rows (skipping any another process holds, e.g. an
-        append in progress; they go next time), then delete their extractions, events and rows."""
-        c = self._conn()
-        with c.transaction():
-            ids = [r[0] for r in c.execute(
-                "SELECT case_id FROM cases WHERE created_at < %s ORDER BY case_id FOR UPDATE SKIP LOCKED", (cutoff,))]
-            if ids:
-                c.execute("DELETE FROM case_extractions WHERE case_id = ANY(%s)", (ids,))
-                c.execute("DELETE FROM case_events WHERE case_id = ANY(%s)", (ids,))
-                c.execute("DELETE FROM cases WHERE case_id = ANY(%s)", (ids,))
-        return ids
-
+        """One statement (so it never shares a transaction with another thread's append on the
+        shared connection): lock the old Cases' rows, skipping any another process holds (they go
+        next time), then delete their extractions, events and rows."""
+        rows = self._conn().execute(
+            "WITH old AS (SELECT case_id FROM cases WHERE created_at < %s FOR UPDATE SKIP LOCKED), "
+            "dx AS (DELETE FROM case_extractions WHERE case_id IN (SELECT case_id FROM old)), "
+            "de AS (DELETE FROM case_events WHERE case_id IN (SELECT case_id FROM old)), "
+            "dc AS (DELETE FROM cases WHERE case_id IN (SELECT case_id FROM old) RETURNING case_id) "
+            "SELECT case_id FROM dc ORDER BY case_id", (cutoff,)).fetchall()
+        return [r[0] for r in rows]
 
 if __name__ == "__main__":
     import os

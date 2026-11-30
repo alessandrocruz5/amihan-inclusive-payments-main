@@ -8,14 +8,37 @@ Loan file. **The agent prepares; a person decides.** It never approves, declines
 compliance (PROBLEM.md section 8). Clause IDs in `policy.yaml` are placeholders. Terms used here are
 defined in the repo's `GLOSSARY.md`; design decisions are in `docs/adr/`.
 
+## What's new (2026-11-29 to 2026-11-30)
+
+Officer actions, borrower reply handling, the plan step, per-case metrics, policy search, the review
+recommendations (income rule reframed, explicit Higala step, guided demo), borrower-started
+applications and a redesigned UI. What each does, its endpoints and events, how to check it, and
+the known gaps: [docs/features/2026-11-30-agent-loop-and-ui.md](../../docs/features/2026-11-30-agent-loop-and-ui.md).
+
 ## Screens
 
 | Route | What it is |
 |---|---|
 | `/login` | Shared-password sign-in (when the gate is on) |
 | `/` | Loan officer screen: Case queue, Case review, Case timeline, Loan file, policy search, Officer decision, metrics; the six-document regression demo is its "v1" tab |
-| `/borrower?case=<id>` | Borrower view (simulated): message, return-visit upload, chat. No real borrower uses it |
+| `/borrower` | Borrower view (simulated), no Case: "Start my application" (the borrower applies by chat) |
+| `/borrower?case=<id>` | Borrower view (simulated): chat, what the bank needs, return-visit upload. No real borrower uses it |
 | `/healthz` | Health check, always open |
+
+Main Case API (all under the sign-in gate):
+
+| Endpoint | What it does |
+|---|---|
+| `POST /v2/engine/cases` | Open a Case; with `application_text` the borrower starts it by applying in chat |
+| `POST /v2/engine/cases/{id}/documents` | A return visit with new documents |
+| `POST /v2/engine/cases/{id}/replies` | A borrower chat reply: logged, read, answered with citations |
+| `POST /v2/engine/cases/{id}/officer-view` | Logs that an officer opened the Loan file |
+| `POST /v2/engine/cases/{id}/officer-decision` | The officer's Approve, Decline or Request more info |
+| `POST /v2/engine/cases/{id}/policy-search` | An officer's policy search, logged on the Case timeline |
+| `GET /v2/engine/cases/{id}/metrics` | Per-case metrics with the events behind each figure |
+| `GET /v2/metrics`, `/v2/metrics.csv` | Pilot summary over every Case on this server |
+| `GET /v2/policy/search?q=` | Policy search without a Case (not logged) |
+| `GET /v2/engine/cases/{id}/events` | The Case timeline |
 
 ## Run locally
 
@@ -39,7 +62,7 @@ sign-in, Cases are kept as files in `.case_store/`, and caps use an in-process c
 ```bash
 .venv/bin/python -m pytest -q        # Postgres tests use TEST_DATABASE_URL or an embedded pgserver
 for f in check_lookup check_process check_case_engine check_planner check_policy_search \
-         check_replies check_solution check_metrics check_recommendations; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
+         check_replies check_solution check_metrics check_recommendations check_application; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
 # with a server running:
 .venv/bin/python check_samples.py http://127.0.0.1:8000
 .venv/bin/python check_v2_api.py http://127.0.0.1:8000

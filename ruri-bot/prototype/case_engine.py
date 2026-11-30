@@ -55,6 +55,8 @@ is not a production store for Case timelines.
 from __future__ import annotations
 
 import contextlib
+import copy
+import functools
 import hashlib
 import json
 import logging
@@ -247,6 +249,204 @@ def default_store() -> Path:
     return case_store.default_file_root()
 
 
+# ---------- batched writes ----------
+
+class _Pending:
+    """Appends to one Case not yet in the store: `events`, chained on `base`, and the `fields` each
+    was built from, so they can be chained again on a moved head."""
+    __slots__ = ("base", "from_cache", "fields", "events")
+
+    def __init__(self, base: "case_store.Head", from_cache: bool):
+        self.base, self.from_cache, self.fields, self.events = base, from_cache, [], []
+
+
+class _BatchingStore:
+    """The Case engine's view of its CaseStore: appends are held per Case and written with one
+    append_many, so an engine operation costs one store round trip for its whole burst of events.
+
+    Nothing observes the store without the held events: every read of a Case (events, head, meta,
+    existence, extractions) first writes that Case's held events, and listing or purging writes all
+    of them; every public engine operation writes them when it ends, also when it fails (the work
+    that happened, e.g. a live model call, is on the record). Held events are dropped once a write
+    is attempted, so a failed write never leaks into a later operation.
+
+    Heads: the head this process last wrote or read for a Case is reused to chain new events. If
+    another process moved it, the store refuses the batch; the head is read fresh and the batch
+    chained again on it, once. A second refusal (or a refusal of a batch chained on a head just
+    read) is a real concurrent change: CaseConflictError.
+
+    During an operation, the thread running it reuses the Case timeline it already read (extended
+    with what it wrote) instead of reading it again: one read per operation. Other threads always
+    read the store."""
+
+    def __init__(self, store: CaseStore):
+        self.store = store
+        self._lock = threading.RLock()
+        self._heads: dict[str, case_store.Head] = {}
+        self._pending: dict[str, _Pending] = {}
+        self._seen: dict[str, list[dict]] = {}  # Case timelines read in the current operation
+        self._owner: Optional[int] = None
+        self._depth = 0
+
+    # ----- operation scope (the caller holds the engine lock) -----
+    def enter(self) -> None:
+        with self._lock:
+            self._owner, self._depth = threading.get_ident(), self._depth + 1
+
+    def exit(self, ok: bool) -> None:
+        with self._lock:
+            self._depth -= 1
+            if self._depth:
+                return
+            try:
+                self.flush_all()
+            except Exception as e:
+                if ok:
+                    raise
+                # the operation's own error is the one to report
+                log.warning("could not write the Case timeline of a failed operation: %s", type(e).__name__)
+            finally:
+                self._owner = None
+                self._seen.clear()
+
+    def _in_operation(self) -> bool:
+        return self._depth > 0 and self._owner == threading.get_ident()
+
+    # ----- writes -----
+    def append(self, case_id: str, fields: dict) -> "Event":
+        with self._lock:
+            p = self._pending.get(case_id)
+            if p is None:
+                cached = self._heads.get(case_id)
+                p = _Pending(cached if cached is not None else self.store.head(case_id), cached is not None)
+            tip = case_store.Head(p.events[-1]["seq"], p.events[-1]["hash"]) if p.events else p.base
+            body = case_store.chain_event(tip, fields)
+            ev = Event.model_validate(body)  # validate before holding it
+            p.fields.append(fields)
+            p.events.append(body)
+            self._pending[case_id] = p
+            if not self._in_operation():
+                self.flush(case_id)  # no operation to end: write now
+            return ev
+
+    def flush(self, case_id: str) -> None:
+        with self._lock:
+            p = self._pending.pop(case_id, None)  # dropped whatever happens next
+            if p is None:
+                return
+            events = p.events
+            try:
+                try:
+                    self.store.append_many(case_id, events, expected_prev_hash=p.base.hash)
+                except case_store.StaleHeadError as e:
+                    self._heads.pop(case_id, None)
+                    self._seen.pop(case_id, None)
+                    if not p.from_cache:
+                        raise CaseConflictError(f"case {case_id} changed while this step ran; try again") from e
+                    head = self.store.head(case_id)
+                    events = []
+                    for f in p.fields:
+                        events.append(case_store.chain_event(
+                            case_store.Head(events[-1]["seq"], events[-1]["hash"]) if events else head, f))
+                        Event.model_validate(events[-1])
+                    try:
+                        self.store.append_many(case_id, events, expected_prev_hash=head.hash)
+                    except case_store.StaleHeadError as e2:
+                        raise CaseConflictError(f"case {case_id} changed while this step ran; try again") from e2
+            except BaseException:
+                self._heads.pop(case_id, None)
+                self._seen.pop(case_id, None)
+                raise
+            self._heads[case_id] = case_store.Head(events[-1]["seq"], events[-1]["hash"])
+            if case_id in self._seen:
+                self._seen[case_id].extend(copy.deepcopy(events))
+
+    def flush_all(self) -> None:
+        with self._lock:
+            errors = []
+            for case_id in list(self._pending):
+                try:
+                    self.flush(case_id)
+                except Exception as e:
+                    errors.append(e)
+            if errors:
+                raise errors[0]
+
+    def create(self, case_id: str, meta) -> None:
+        with self._lock:
+            self.store.create(case_id, meta)
+            self._heads[case_id] = case_store.Head(0, case_store.GENESIS)
+            if self._in_operation():
+                self._seen[case_id] = []
+
+    def save_extraction(self, case_id: str, key: str, body: str) -> None:
+        # not a read of the Case timeline, and saved before the event that records its hash
+        self.store.save_extraction(case_id, key, body)
+
+    # ----- reads: held events are written first -----
+    def events(self, case_id: str) -> list[dict]:
+        with self._lock:
+            self.flush(case_id)
+            if self._in_operation() and case_id in self._seen:
+                return copy.deepcopy(self._seen[case_id])
+            rows = self.store.events(case_id)
+            self._heads[case_id] = (case_store.Head(rows[-1]["seq"], rows[-1]["hash"]) if rows
+                                    else case_store.Head(0, case_store.GENESIS))
+            if self._in_operation():
+                self._seen[case_id] = copy.deepcopy(rows)
+            return rows
+
+    def head(self, case_id: str) -> "case_store.Head":
+        with self._lock:
+            self.flush(case_id)
+            return self.store.head(case_id)
+
+    def meta(self, case_id: str) -> dict:
+        with self._lock:
+            self.flush(case_id)
+            return self.store.meta(case_id)
+
+    def exists(self, case_id: str) -> bool:
+        with self._lock:
+            if case_id in self._pending:
+                self.flush(case_id)
+            return self.store.exists(case_id)
+
+    def load_extraction(self, case_id: str, key: str) -> Optional[str]:
+        with self._lock:
+            self.flush(case_id)
+            return self.store.load_extraction(case_id, key)
+
+    def list_case_ids(self) -> list[str]:
+        with self._lock:
+            self.flush_all()
+            return self.store.list_case_ids()
+
+    def purge_created_before(self, cutoff) -> list[str]:
+        with self._lock:
+            self.flush_all()
+            purged = self.store.purge_created_before(cutoff)
+            for case_id in purged:
+                self._heads.pop(case_id, None)
+                self._seen.pop(case_id, None)
+            return purged
+
+    def verify(self, case_id: str) -> tuple[bool, list[str]]:
+        with self._lock:
+            self.flush(case_id)
+        return case_store.verify_chain(self.store, case_id)  # always the store itself, never a reused read
+
+
+def _operation_method(fn):
+    """A public engine operation: runs under the engine lock, and its Case timeline appends are
+    written in one store write when it ends, also when it fails (CaseEngine._operation)."""
+    @functools.wraps(fn)
+    def run(self, *args, **kwargs):
+        with self._operation():
+            return fn(self, *args, **kwargs)
+    return run
+
+
 # ---------- the engine ----------
 
 class CaseEngine:
@@ -258,14 +458,27 @@ class CaseEngine:
             store = case_store.FileCaseStore(store)
         self.store: CaseStore = store
         self._lock = threading.RLock()
-        self._heads: dict[str, "case_store.Head"] = {}  # last head this process wrote, per Case
+        self._db = _BatchingStore(store)  # every timeline read and write of the engine goes through it
 
-    # ----- storage: every timeline read and write goes through self.store -----
+    @contextlib.contextmanager
+    def _operation(self):
+        """One public engine operation: its appends reach the store in one write when it ends
+        (also when it fails), or earlier if anything reads that Case first."""
+        with self._lock:
+            self._db.enter()
+            ok = False
+            try:
+                yield
+                ok = True
+            finally:
+                self._db.exit(ok)
+
+    # ----- storage: every timeline read and write goes through self._db (batching self.store) -----
     def exists(self, case_id: str) -> bool:
-        return self.store.exists(case_id)
+        return self._db.exists(case_id)
 
     def _read_raw(self, case_id: str) -> list[dict]:
-        return self.store.events(case_id)
+        return self._db.events(case_id)
 
     def events(self, case_id: str) -> tuple[Event, ...]:
         return tuple(Event.model_validate(e) for e in self._read_raw(case_id))
@@ -321,28 +534,12 @@ class CaseEngine:
                 citations=(), payload: Optional[dict] = None) -> Event:
         payload = payload or {}
         self._guard(kind, payload, citations, actor)
-        with self._lock:
-            # The head this process last wrote is reused, so a step costs one store round trip, not
-            # two. If another process moved the head since, the store refuses the append; the head
-            # is then read fresh and the event built again, once: the same behaviour as reading
-            # the head first. A second refusal is a real concurrent change.
-            cached = self._heads.get(case_id)
-            for attempt in (0, 1):
-                head = cached if (attempt == 0 and cached is not None) else self.store.head(case_id)
-                body = case_store.chain_event(head, {
-                    "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
-                    "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
-                    "citations": list(dict.fromkeys(citations)), "payload": payload})
-                ev = Event.model_validate(body)  # validate before writing
-                try:
-                    self.store.append(case_id, body, expected_prev_hash=head.hash)
-                except case_store.StaleHeadError as e:
-                    self._heads.pop(case_id, None)
-                    if attempt == 0 and cached is not None:
-                        continue
-                    raise CaseConflictError(f"case {case_id} changed while this step ran; try again") from e
-                self._heads[case_id] = case_store.Head(body["seq"], body["hash"])
-                return ev
+        # Held and chained by self._db, validated before it is held; written with the rest of the
+        # operation's events in one store write (see _BatchingStore).
+        return self._db.append(case_id, {
+            "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
+            "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
+            "citations": list(dict.fromkeys(citations)), "payload": payload})
 
     @contextlib.contextmanager
     def _metered(self, case_id: str, visit: int):
@@ -368,6 +565,7 @@ class CaseEngine:
                         if not failed:
                             raise  # a failed operation's own error is the one to report
 
+    @_operation_method
     def record_live_call_refusal(self, case_id: str, refusal: dict) -> None:
         """A request refused before any work (its live calls did not fit the caps, or usage could
         not be counted) on an existing Case: a "live_call_refused" event on its Case timeline.
@@ -376,9 +574,11 @@ class CaseEngine:
             st = self.get(case_id)
             visit = st.visits[-1].visit if st.visits else 1
             self._append(case_id, visit, "system", "live_call_refused", f"caps[{refusal['call']}]", [], refusal)
+            self._db.flush(case_id)  # written here, so a failed write stays best effort
         except Exception as e:
             log.warning("could not record a refused live call: %s", type(e).__name__)
 
+    @_operation_method
     def purge_expired(self, now: Optional[datetime] = None) -> list[str]:
         """Retention: delete Cases created more than CASE_RETENTION_DAYS ago (default 30; "off"
         keeps everything), with their events and extractions. Runs on every open_case, on any
@@ -389,7 +589,7 @@ class CaseEngine:
             return []
         try:
             with self._lock:
-                purged = self.store.purge_created_before(cutoff)
+                purged = self._db.purge_created_before(cutoff)
         except Exception as e:
             log.warning("retention purge failed (%s); tried again on the next open", type(e).__name__)
             return []
@@ -399,15 +599,20 @@ class CaseEngine:
 
     def verify(self, case_id: str) -> tuple[bool, list[str]]:
         """Recompute the hash chain and compare with the recorded chain head."""
-        return case_store.verify_chain(self.store, case_id)
+        return self._db.verify(case_id)
 
     # ----- extraction cache: lets the planner reuse a reading instead of reading a file again -----
     # The full extraction lives in the store's extraction cache, outside the Case timeline; the extraction
     # event stores its sha256, so a cached reading is only reused if it still matches what the timeline recorded.
-    def _store_extraction(self, case_id: str, doc: process.ExtractedDocument, file_sha: str, reader: str) -> str:
+    def _store_extraction(self, case_id: str, doc: process.ExtractedDocument, file_sha: str, reader: str,
+                          stored_sha: Optional[str] = None) -> str:
+        """Save the reading; skipped when it is the body just loaded from the store and matched to
+        `stored_sha` (a reuse): the store already holds exactly these bytes."""
         body = _canon({k: v for k, v in doc.model_dump(mode="json").items() if k != "file"})
-        self.store.save_extraction(case_id, f"{file_sha}_{reader}", body)
-        return hashlib.sha256(body.encode()).hexdigest()
+        body_sha = hashlib.sha256(body.encode()).hexdigest()
+        if body_sha != stored_sha:
+            self._db.save_extraction(case_id, f"{file_sha}_{reader}", body)
+        return body_sha
 
     def _extraction_index(self, case_id: str) -> dict[tuple[str, str], dict]:
         """(file sha256, reader) -> the latest extraction event that recorded a hash for it."""
@@ -419,7 +624,7 @@ class CaseEngine:
         return idx
 
     def _load_extraction(self, case_id: str, file_sha: str, reader: str, hit: dict) -> Optional[process.ExtractedDocument]:
-        body = self.store.load_extraction(case_id, f"{file_sha}_{reader}")
+        body = self._db.load_extraction(case_id, f"{file_sha}_{reader}")
         if body is None:
             return None
         if hashlib.sha256(body.encode()).hexdigest() != hit["extraction_sha256"]:
@@ -447,6 +652,7 @@ class CaseEngine:
         return {r["reply_id"]: _item_labels(l["item"] for l in (r["reading"] or {}).get("links", []))
                 for r in st.replies}
 
+    @_operation_method
     def record_officer_search(self, case_id: str, officer: str, query: str, k: int = 5) -> "policy_search.SearchResult":
         """An officer searching the manual and circulars while reviewing a case: logged with the
         officer's own query and the passage IDs returned."""
@@ -513,7 +719,9 @@ class CaseEngine:
                 self._append_lookup(case_id, visit, e)
             elif e.step in ("extract_document", "reuse_extraction"):
                 name = e.inputs["file"]
-                ext_sha = self._store_extraction(case_id, docs[name], shas[name], reader)
+                loaded = (index.get((shas[name], reader)) or {}).get("extraction_sha256") \
+                    if e.step == "reuse_extraction" else None
+                ext_sha = self._store_extraction(case_id, docs[name], shas[name], reader, stored_sha=loaded)
                 tool = "read_document" if e.step == "extract_document" else "reuse_extraction"
                 self._append(case_id, visit, "process", "extraction", f"process.{tool}[{e.inputs['reader']}]",
                              [f"{name}#{f}" for f in e.outputs.get("fields", [])],
@@ -552,6 +760,7 @@ class CaseEngine:
                      _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
 
     # ----- public API -----
+    @_operation_method
     def open_case(self, sample_case: str, language: Optional[str] = None, reader: str = "offline",
                   message_mode: str = "offline", actor: str = "borrower") -> CaseState:
         intake = process.load_case(sample_case)  # KeyError for unknown cases
@@ -562,7 +771,7 @@ class CaseEngine:
         self.purge_expired()  # opportunistic retention: before the new Case exists, so it is never a candidate
         versions = {"policy_sha": lookup.policy().sha256[:12], "prompt_sha": process.PROMPT_SHA}
         with self._lock, self._metered(case_id, 1):
-            self.store.create(case_id, {"sample_case": sample_case, "applicant": intake.applicant,
+            self._db.create(case_id, {"sample_case": sample_case, "applicant": intake.applicant,
                                         "borrower_id": intake.borrower_id, "application_id": intake.application_id,
                                         "language": language, "reader": reader, "message_mode": message_mode,
                                         **versions})
@@ -582,6 +791,7 @@ class CaseEngine:
         return [{"name": Path(p).name, "path": str(p), "sha256": hashlib.sha256(Path(p).read_bytes()).hexdigest()}
                 for p in paths]
 
+    @_operation_method
     def submit_documents(self, case_id: str, paths: list[str], actor: str = "borrower",
                          upload_names: Optional[list[str]] = None) -> CaseState:
         """A return visit. Files outside samples_20 are named for this visit in a temporary
@@ -625,6 +835,7 @@ class CaseEngine:
                             st.message_mode, st.language, st.status, trigger="documents_submitted", fresh=fresh)
         return self.get(case_id)
 
+    @_operation_method
     def record_officer_view(self, case_id: str, officer: str) -> CaseState:
         officer = (officer or "").strip()
         if not officer or len(officer) > 80:
@@ -636,6 +847,7 @@ class CaseEngine:
                                                    "status": last.status})
         return self.get(case_id)
 
+    @_operation_method
     def record_officer_decision(self, case_id: str, officer: str, decision: str, loan_file_sha256: str,
                                 reason: str = "", items: Optional[list[str]] = None,
                                 underwriting_reviewed: bool = False) -> CaseState:
@@ -720,6 +932,7 @@ class CaseEngine:
                    if r["status"] == "present" and r["item"] not in out}
         return list(out.values()), on_file
 
+    @_operation_method
     def record_borrower_reply(self, case_id: str, text: str, channel: str = "chat",
                               live: Optional[Callable[[str, list[str]], list[dict]]] = None) -> CaseState:
         """A borrower's chat reply: logged as written, read against the current file, answered with
@@ -870,7 +1083,7 @@ class CaseEngine:
 
     def list_cases(self) -> list[dict]:
         out = []
-        for cid in self.store.list_case_ids():
+        for cid in self._db.list_case_ids():
             try:
                 st = self.get(cid)
             except Exception:

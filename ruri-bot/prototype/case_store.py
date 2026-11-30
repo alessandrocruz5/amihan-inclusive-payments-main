@@ -11,8 +11,10 @@ reuses a document's stored extraction, matched by the sha256 recorded on the Cas
 
 The contract every store must meet is tests/test_case_store_contract.py (spec test seam 2):
 events read back in append order, the chain head advances with each append, an append whose
-expected previous hash is not the current head is refused (StaleHeadError), and verify_chain()
-detects a tampered or missing event.
+expected previous hash is not the current head is refused (StaleHeadError), append_many() writes
+a whole chain of events atomically or nothing, and verify_chain() detects a tampered or missing
+event. The Case engine holds each operation's appends and writes them with one append_many, so an
+operation costs one write round trip however many events it records.
 
 Events are plain dicts as written: seq, at, case_id, visit, actor, kind, source, citations,
 payload, prev_hash, hash. `hash` is the sha256 of the canonical JSON of every other field, so
@@ -76,6 +78,23 @@ def chain_event(head: Head, fields: Mapping[str, Any]) -> dict:
     return {**body, "hash": sha(body)}
 
 
+def check_links(events) -> None:
+    """Refuse (StaleHeadError) a batch whose events do not form one chain: consecutive seq, each
+    prev_hash the hash of the event before. Whether the first extends the head is the store's check."""
+    for prev, ev in zip(events, events[1:]):
+        if ev.get("seq") != prev.get("seq", 0) + 1 or ev.get("prev_hash") != prev.get("hash"):
+            raise StaleHeadError(f"batch is not one chain at seq {ev.get('seq')}")
+
+
+def check_extends(head: "Head", events, expected_prev_hash: str, case_id: str) -> None:
+    """Refuse (StaleHeadError) unless `events` is one chain whose first event extends `head`, and
+    `head` is the one the writer expected."""
+    check_links(events)
+    first = events[0]
+    if head.hash != expected_prev_hash or first.get("prev_hash") != head.hash or first.get("seq") != head.seq + 1:
+        raise StaleHeadError(f"case {case_id}: append does not extend the current head (seq {head.seq})")
+
+
 @runtime_checkable
 class CaseStore(Protocol):
     def create(self, case_id: str, meta: Mapping[str, Any]) -> None:
@@ -90,6 +109,12 @@ class CaseStore(Protocol):
         """Append one event. Refused with StaleHeadError unless expected_prev_hash is the
         current head hash and the event extends it (seq = head.seq + 1, prev_hash = head.hash).
         KeyError for an unknown Case."""
+
+    def append_many(self, case_id: str, events: list[Mapping[str, Any]], expected_prev_hash: str) -> None:
+        """Append a chain of events atomically, all or nothing: the first must extend the current
+        head (as for append), each later one the event before it (seq + 1, prev_hash = its hash).
+        StaleHeadError otherwise (nothing written), KeyError for an unknown Case. An empty list
+        writes nothing. One store round trip, so a Case engine operation costs one write."""
 
     def events(self, case_id: str) -> list[dict]:
         """Every stored event of the Case, in seq order, as written. KeyError if unknown."""
@@ -230,13 +255,18 @@ class FileCaseStore:
                 fcntl.flock(lf, fcntl.LOCK_UN)
 
     def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
+        self.append_many(case_id, [event], expected_prev_hash)
+
+    def append_many(self, case_id: str, events: list[Mapping[str, Any]], expected_prev_hash: str) -> None:
+        if not events:
+            self._known(case_id)
+            return
         with self._locked(case_id):
-            head = self.head(case_id)
-            if head.hash != expected_prev_hash or event.get("prev_hash") != head.hash or event.get("seq") != head.seq + 1:
-                raise StaleHeadError(f"case {case_id}: append does not extend the current head (seq {head.seq})")
+            check_extends(self.head(case_id), events, expected_prev_hash, case_id)
             with self._log(case_id).open("a", encoding="utf-8") as f:
-                f.write(canon(dict(event)) + "\n")
-            self._head_file(case_id).write_text(json.dumps({"seq": event["seq"], "hash": event["hash"]}))
+                f.write("".join(canon(dict(e)) + "\n" for e in events))  # one write: the whole chain
+            last = events[-1]
+            self._head_file(case_id).write_text(json.dumps({"seq": last["seq"], "hash": last["hash"]}))
 
     def list_case_ids(self) -> list[str]:
         return [d.name for d in sorted(self.root.iterdir()) if d.is_dir() and (d / "events.jsonl").is_file()]

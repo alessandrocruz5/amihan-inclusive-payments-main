@@ -2,7 +2,7 @@
 
 Selected by case_store.from_env() whenever DATABASE_URL is set. Keeps the same contract as the
 file store (tests/test_case_store_contract.py): each event row stores seq, prev_hash and its own
-hash exactly as the Case engine wrote them; an append is one statement that locks the Case's row in
+hash exactly as the Case engine wrote them; an append (one event or a chain of them) is one statement that locks the Case's row in
 `cases` (the chain head), so two concurrent appends to one Case cannot both succeed.
 
 No document bytes are stored. Extractions (JSON text) live in `case_extractions`; uploaded files
@@ -23,7 +23,8 @@ from typing import Any, Mapping, Optional
 import psycopg
 from psycopg import conninfo, errors, sql
 
-from case_store import CASE_ID_RE, META_FIELDS, CaseExistsError, Head, StaleHeadError, canon, meta_values
+from case_store import (CASE_ID_RE, META_FIELDS, CaseExistsError, Head, StaleHeadError, canon, check_links,
+                        meta_values)
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 EVENT_FIELDS = ("seq", "at", "case_id", "visit", "actor", "kind", "source", "citations", "payload",
@@ -162,33 +163,51 @@ class PostgresCaseStore:
             raise KeyError(f"unknown case {case_id!r}")
         return [dict(zip(EVENT_FIELDS, r[1:])) for r in rows if r[1] is not None]
 
-    # One round trip per event: lock the head row, insert the event only if it extends that head,
-    # and move the head, all in one autocommit statement. A concurrent append to the same Case
-    # waits on the row lock, then sees the moved head (READ COMMITTED re-check) and inserts nothing.
-    _APPEND = (
+    # One round trip per batch: lock the head row, insert every event only if the first extends
+    # that head, and move the head to the last event, all in one autocommit statement. A concurrent
+    # append to the same Case waits on the row lock, then sees the moved head (READ COMMITTED
+    # re-check) and inserts nothing. The batch's own links (consecutive seq, prev_hash = hash of the
+    # event before) are checked before it is sent, so a broken chain never reaches the database.
+    _APPEND_MANY = (
         "WITH h AS (SELECT head_seq, head_hash FROM cases WHERE case_id = %(case_id)s FOR UPDATE), "
+        "ok AS (SELECT 1 FROM h WHERE h.head_hash = %(expected)s AND h.head_hash = %(first_prev)s "
+        "AND h.head_seq + 1 = %(first_seq)s), "
+        "r AS (SELECT * FROM unnest(%(seq)s::integer[], %(at)s::text[], %(visit)s::integer[], %(actor)s::text[], "
+        "%(kind)s::text[], %(source)s::text[], %(citations)s::text[], %(payload)s::text[], %(prev_hash)s::text[], "
+        "%(hash)s::text[]) AS r(seq, at, visit, actor, kind, source, citations, payload, prev_hash, hash)), "
         "ins AS (INSERT INTO case_events (seq, at, case_id, visit, actor, kind, source, citations, payload, "
-        "prev_hash, hash) SELECT %(seq)s, %(at)s, %(case_id)s, %(visit)s, %(actor)s, %(kind)s, %(source)s, "
-        "%(citations)s::json, %(payload)s::json, %(prev_hash)s, %(hash)s FROM h "
-        "WHERE h.head_hash = %(expected)s AND h.head_hash = %(prev_hash)s AND h.head_seq + 1 = %(seq)s "
+        "prev_hash, hash) SELECT r.seq, r.at, %(case_id)s, r.visit, r.actor, r.kind, r.source, r.citations::json, "
+        "r.payload::json, r.prev_hash, r.hash FROM r WHERE EXISTS (SELECT 1 FROM ok) ORDER BY r.seq "
         "RETURNING seq), "
-        "upd AS (UPDATE cases SET head_seq = %(seq)s, head_hash = %(hash)s "
+        "upd AS (UPDATE cases SET head_seq = %(last_seq)s, head_hash = %(last_hash)s "
         "WHERE case_id = %(case_id)s AND EXISTS (SELECT 1 FROM ins)) "
         "SELECT (SELECT count(*) FROM h), (SELECT count(*) FROM ins), (SELECT max(head_seq) FROM h)")
 
     def append(self, case_id: str, event: Mapping[str, Any], expected_prev_hash: str) -> None:
-        extra = set(event) - set(EVENT_FIELDS)
-        if extra:
-            raise ValueError(f"event has fields the store does not keep: {sorted(extra)}")
+        self.append_many(case_id, [event], expected_prev_hash)
+
+    def append_many(self, case_id: str, events: list[Mapping[str, Any]], expected_prev_hash: str) -> None:
         self._check_id(case_id)
-        params = {"case_id": case_id, "seq": event.get("seq"), "at": event.get("at"), "visit": event.get("visit"),
-                  "actor": event.get("actor"), "kind": event.get("kind"), "source": event.get("source"),
-                  "citations": canon(event.get("citations")), "payload": canon(event.get("payload")),
-                  "prev_hash": event.get("prev_hash"), "hash": event.get("hash"), "expected": expected_prev_hash}
+        for ev in events:
+            extra = set(ev) - set(EVENT_FIELDS)
+            if extra:
+                raise ValueError(f"event has fields the store does not keep: {sorted(extra)}")
+        if not events:
+            if not self.exists(case_id):
+                raise KeyError(f"unknown case {case_id!r}")
+            return
+        check_links(events)
+        col = lambda f: [ev.get(f) for ev in events]  # noqa: E731
+        params = {"case_id": case_id, "expected": expected_prev_hash,
+                  "first_prev": events[0].get("prev_hash"), "first_seq": events[0].get("seq"),
+                  "last_seq": events[-1].get("seq"), "last_hash": events[-1].get("hash"),
+                  **{f: col(f) for f in ("seq", "at", "visit", "actor", "kind", "source", "prev_hash", "hash")},
+                  "citations": [canon(ev.get("citations")) for ev in events],
+                  "payload": [canon(ev.get("payload")) for ev in events]}
         try:
-            found, inserted, head_seq = self._conn().execute(self._APPEND, params).fetchone()
+            found, inserted, head_seq = self._conn().execute(self._APPEND_MANY, params).fetchone()
         except errors.UniqueViolation as e:  # backstop: the row lock should already prevent this
-            raise StaleHeadError(f"case {case_id}: seq {event.get('seq')} already written") from e
+            raise StaleHeadError(f"case {case_id}: seq {events[0].get('seq')} already written") from e
         if not found:
             raise KeyError(f"unknown case {case_id!r}")
         if not inserted:

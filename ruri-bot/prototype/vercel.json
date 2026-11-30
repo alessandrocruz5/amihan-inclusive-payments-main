@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["sin1"],
+  "functions": {
+    "app.py": {
+      "maxDuration": 120,
+      "includeFiles": "{static/**,samples/**,samples_20/**,policy_docs/**,policy.yaml,migrations/**}",
+      "excludeFiles": "{tests/**,.venv/**,.pytest_cache/**,**/__pycache__/**,.case_store/**,.env}"
+    }
+  }
+}

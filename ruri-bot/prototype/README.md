@@ -1,42 +1,111 @@
-# RuriBot: agri loan gap-list prototype
+# RuriBot: agri loan file assembly (pilot demo)
 
-Upload a farmer's documents, get one list of what is missing or wrong, cited to the checklist.
-The model only reads documents. `policy.yaml` and plain code decide what is required.
+A Loan officer opens a Case, the agent looks up the borrower's records, reads each document,
+cross-checks them, asks the borrower for what is missing in their language, and assembles a cited
+Loan file. **The agent prepares; a person decides.** It never approves, declines or scores.
 
-**Synthetic data only.** Whether borrower data may go to a cloud model is still an open question
-(PROBLEM.md section 8). Clause IDs in `policy.yaml` are placeholders.
+**Synthetic data only.** Whether borrower data may go to a cloud model is still unapproved by
+compliance (PROBLEM.md section 8). Clause IDs in `policy.yaml` are placeholders. Terms used here are
+defined in the repo's `GLOSSARY.md`; design decisions are in `docs/adr/`.
 
-## Run
+## Screens
+
+| Route | What it is |
+|---|---|
+| `/login` | Shared-password sign-in (when the gate is on) |
+| `/` | Loan officer screen: Case queue, Case review, Case timeline, Loan file, policy search, Officer decision, metrics; the six-document regression demo is its "v1" tab |
+| `/borrower?case=<id>` | Borrower view (simulated): message, return-visit upload, chat. No real borrower uses it |
+| `/healthz` | Health check, always open |
+
+## Run locally
+
+From `ruri-bot/prototype`, with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-cd prototype
-.venv/bin/python generate_samples.py          # (re)creates samples/ with relative dates
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt
 
-# Live: documents are read by Claude
-export ANTHROPIC_API_KEY=...                   # your key
-.venv/bin/uvicorn app:app --port 8000
-
-# Offline demo: no key, answers come from samples/*.json sidecars (sample set only)
+# Offline demo: no key, the 20 synthetic Cases read from recorded sidecars
 DEMO_OFFLINE=1 .venv/bin/uvicorn app:app --port 8000
+
+# Live: uploads that are not synthetic samples are read by Claude (samples still use sidecars)
+ANTHROPIC_API_KEY=... .venv/bin/uvicorn app:app --port 8000
 ```
 
-Open http://127.0.0.1:8000 and press **Use the synthetic sample set**.
+Open http://127.0.0.1:8000. Locally, with no `DEMO_PASSWORD` and no `VERCEL_ENV`, there is no
+sign-in, Cases are kept as files in `.case_store/`, and caps use an in-process counter.
 
-Check the result against the expected gaps (server running):
+## Tests and checks
 
 ```bash
-.venv/bin/python check_samples.py
+.venv/bin/python -m pytest -q        # Postgres tests use TEST_DATABASE_URL or an embedded pgserver
+for f in check_lookup check_process check_case_engine check_planner check_policy_search \
+         check_replies check_solution check_metrics check_recommendations; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
+# with a server running:
+.venv/bin/python check_samples.py http://127.0.0.1:8000
+.venv/bin/python check_v2_api.py http://127.0.0.1:8000
 ```
 
-`CASE_MODEL` overrides the reading model (default `claude-haiku-5-5`).
+The check scripts are the definition-of-done harness: 18/20 Loan files correct, every altered
+document flagged, zero uncited statements. CI (`.github/workflows/ci.yml`) runs all of it on the
+file store and on Postgres for every pull request.
 
-## Sample set
+## Settings
 
-Applicant `Juan M. Dela Cruz`; six synthetic documents with these planted gaps:
-expired driver's licence (problem), barangay clearance for a different person (problem),
-no loan application form (missing), one unrelated photo (unmatched).
+Every setting is listed, by name only, in `.env.example`. The ones that matter in production:
 
-## Not in the prototype
+| Setting | Purpose |
+|---|---|
+| `DEMO_PASSWORD` | Shared sign-in password. Rotating it signs everyone out. Required on Vercel |
+| `DATABASE_URL` | Neon Postgres. Required on Vercel: without it the app refuses Case routes (503) rather than lose Cases |
+| `IP_HASH_SALT` | Random secret for hashing client IPs in the caps. Required on Vercel when a live call is needed |
+| `ANTHROPIC_API_KEY` | Live AI calls. Production only, never Preview |
+| `LIVE_CAP_DAILY` / `LIVE_CAP_HOURLY_PER_CLIENT` | Caps on live AI calls (defaults 200 per 24 h, 30 per client per hour) |
+| `CASE_RETENTION_DAYS` | Cases older than this are purged (default 30; `off` keeps them) |
 
-Cash flow, wallet-statement analysis, cross-document checks, LOS data, auth, storage,
-borrower messaging, resumable uploads, Filipino-language output.
+## Data handling
+
+- Uploaded documents are sent to Anthropic's Claude API when read live and processed under its API
+  data terms. **This app does not store them:** uploads live only in a temporary folder for the
+  request. What is kept is the extracted fields and the Case timeline.
+- Every upload requires the "synthetic test documents only" acknowledgement.
+- Client IPs are stored only as a salted hash, for the caps. Logs never contain document content,
+  names or keys.
+- The Case timeline is append-only and hash-chained: every lookup, read, check, message, live AI
+  call (with tokens and estimated cost), refusal and Officer decision is on it.
+
+## Caps
+
+Every live AI call (document read, borrower-message rewrite, reply reading) counts against a global
+daily cap and a per-client hourly cap, reserved before the call. An upload that does not fit is
+refused with 429 before any work; a capped rewrite or reply reading falls back to the template or
+keyword reading and says so on the Case timeline. Synthetic samples never count. The Anthropic
+Console spend limit is the hard backstop if the app's caps ever fail.
+
+## Deploy (Vercel + Neon, Singapore)
+
+1. **Neon:** create a project in `aws-ap-southeast-1`, then from this folder:
+   `DATABASE_URL=<neon url> .venv/bin/python pg_store.py migrate` (safe to re-run).
+2. **Vercel:** import the GitHub repo with root directory `ruri-bot/prototype`. `vercel.json` sets
+   region `sin1` and a 120 s limit.
+3. **Production settings:** `DEMO_PASSWORD`, `DATABASE_URL`, `IP_HASH_SALT`, `ANTHROPIC_API_KEY`.
+4. **Preview settings:** `DEMO_OFFLINE=1`, `DEMO_PASSWORD`, `DATABASE_URL` (a separate Neon branch is
+   best). No `ANTHROPIC_API_KEY`, so previews can never spend.
+5. **Anthropic Console:** set a workspace spend limit.
+6. **Smoke test:** sign in; open a synthetic Case and take it to Ready for review; record an Officer
+   decision and see it on the Case timeline; `/docs` returns 404.
+
+Vercel Hobby is non-commercial only; a paid pilot needs Pro.
+
+## Stop spending, roll back
+
+- **Stop all spending now:** remove `ANTHROPIC_API_KEY` from Production and redeploy. The app keeps
+  working offline (sample Cases only).
+- **Roll back the app:** promote the previous production deployment in Vercel, or `git revert` and push.
+- **Lock everyone out:** change `DEMO_PASSWORD` and redeploy.
+- **Database:** migrations only add tables; to remove everything, delete the Neon project.
+
+## Sample data
+
+- `samples/`: the six-document regression demo (applicant Juan M. Dela Cruz: expired licence,
+  clearance for a different person, missing application form, one unrelated photo).
+- `samples_20/`: the 20 synthetic Cases with expected outcomes in `expected_20.json`.

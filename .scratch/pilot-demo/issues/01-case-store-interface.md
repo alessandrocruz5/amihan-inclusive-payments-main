@@ -4,9 +4,9 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The store interface covers: create a Case, append an event given the expected previous hash, read all events for a Case in order, read the chain head, list Cases
-- [ ] The Case engine depends only on the interface; the file store is selected by default
-- [ ] Contract suite passes on the file store: append and read back in order, chain head advances, verification detects a tampered or missing event, an append with a stale previous hash is refused
-- [ ] All existing check scripts and the pytest suite pass unchanged
+- [x] The store interface covers: create a Case, append an event given the expected previous hash, read all events for a Case in order, read the chain head, list Cases
+- [x] The Case engine depends only on the interface; the file store is selected by default
+- [x] Contract suite passes on the file store: append and read back in order, chain head advances, verification detects a tampered or missing event, an append with a stale previous hash is refused
+- [x] All existing check scripts and the pytest suite pass unchanged

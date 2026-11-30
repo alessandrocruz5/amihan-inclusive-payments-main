@@ -6,7 +6,7 @@
   Higala        approve and decline need the officer's confirmation that they reviewed Higala's
                 underwriting result; a refusal writes nothing; the confirmation is in the audit log;
                 RuriBot output carries no score
-  guided demo   the UI's guided demo (static/index.html) uses the same case, reply and sample files
+  guided demo   the officer screen's guided demo (static/officer.html) uses the same case, reply and sample files
                 as this script, and every claim its step captions make holds when the steps run
 
     python check_recommendations.py
@@ -24,6 +24,7 @@ import _venv
 _venv.ensure()
 
 import case_engine  # noqa: E402
+import case_store  # noqa: E402
 import lookup  # noqa: E402
 import process  # noqa: E402
 import solution  # noqa: E402
@@ -67,7 +68,8 @@ check("enabled: false switches the check off", not any(x.check == "income_plausi
 check("switching it off keeps the cash-flow evidence note", len(lf.cash_flow_note) > 0)
 
 # ---------- Higala handoff ----------
-store = Path(tempfile.mkdtemp(prefix="ruribot_reco_"))
+store_dir = Path(tempfile.mkdtemp(prefix="ruribot_reco_"))
+store = case_store.scratch_store(store_dir)  # a fresh Postgres schema when DATABASE_URL is set, else files in store_dir
 eng = case_engine.CaseEngine(store)
 st = eng.open_case("C03")
 eng.record_officer_view(st.case_id, "demo-officer")
@@ -94,7 +96,7 @@ check("RuriBot's loan file carries no score", st.visits[-1].loan_file["officer_d
       and not re.search(r"\b(credit ?score|underwriting score|risk score|rating|grade)\b", lf_text, re.I))
 
 # ---------- guided demo: same inputs as the UI, every caption claim holds ----------
-html = (BASE / "static" / "index.html").read_text(encoding="utf-8")
+html = (BASE / "static" / "officer.html").read_text(encoding="utf-8")
 reply = re.search(r"const DEMO_REPLY = '([^']+)'", html).group(1)
 uploads = re.findall(r"demoUpload\('C10', '([^']+)'\)", html)
 check("demo uses C10's follow-up samples", uploads == ["05_gcash_statement_v2.png", "06_loan_application_v2.png"]
@@ -137,7 +139,7 @@ check("step 6-8: decision closes the case; audit verifies; metrics replay",
       d.officer_decision == "approved" and eng.verify(d.case_id)[0] and m.return_visits == 2
       and m.items_asked == m.items_resolved == 2 and m.documents_reused == 9 and m.complete_at_first_review is True)
 shutil.rmtree(tmpup, ignore_errors=True)
-shutil.rmtree(store, ignore_errors=True)
+shutil.rmtree(store_dir, ignore_errors=True)
 
 for k, v in results.items():
     print(f"{'ok ' if v else 'FAIL'}  {k}")

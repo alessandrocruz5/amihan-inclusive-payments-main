@@ -8,9 +8,10 @@ Modes (shown in the UI):
   offline  DEMO_OFFLINE=1: reads answers from samples/*.json sidecars. Synthetic samples only.
   none     neither is set: /check returns 503 with instructions.
 
-Prototype only. No auth, no storage, synthetic data only.
+Prototype only. Synthetic data only. Uploaded documents are not stored.
 """
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -19,10 +20,15 @@ import os
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Optional
 
 import yaml
+import caps
+import gate
+import model_usage
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -69,7 +75,7 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "X-Frame-Options": "DENY",
-    # 'unsafe-inline': static/index.html carries inline <script> and <style>.
+    # 'unsafe-inline': static/officer.html and borrower.html carry inline <script> and <style>.
     "Content-Security-Policy": ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
                                 "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                                 "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
@@ -78,6 +84,11 @@ SECURITY_HEADERS = {
 
 app = FastAPI(title="RuriBot: agri loan gap list (prototype)",
               docs_url=None, redoc_url=None, openapi_url=None)
+
+
+# Registered before security_headers so that middleware wraps the gate's responses too.
+app.middleware("http")(gate.middleware)
+app.include_router(gate.router)
 
 
 @app.middleware("http")
@@ -93,6 +104,58 @@ async def unexpected_error(request: Request, exc: Exception):
     log.exception("unhandled error on %s %s", request.method, request.url.path)
     return JSONResponse(status_code=500, headers=SECURITY_HEADERS,
                         content={"detail": "Something went wrong on the server. Try again."})
+
+
+@app.exception_handler(caps.CapExceeded)
+async def cap_exceeded(request: Request, exc: caps.CapExceeded):
+    return JSONResponse(status_code=429, headers=SECURITY_HEADERS, content={"detail": str(exc)})
+
+
+@app.exception_handler(caps.CapsUnavailable)
+async def caps_unavailable(request: Request, exc: caps.CapsUnavailable):
+    return JSONResponse(status_code=503, headers=SECURITY_HEADERS, content={"detail": str(exc)})
+
+
+# ---------- synthetic acknowledgement and caps (ticket 06; caps.py) ----------
+
+ACK_NEEDED = ("Tick \"synthetic test documents only\" before uploading. Uploaded documents go to "
+              "Anthropic's Claude API; never upload a real borrower's papers.")
+
+
+def require_ack(synthetic_ack: str) -> None:
+    """Every upload of the person's own files carries the acknowledgement (sample sets do not)."""
+    if synthetic_ack.strip().lower() not in ("1", "true", "yes", "on"):
+        raise HTTPException(400, ACK_NEEDED)
+
+
+def with_live_budget(request: Request, fn, *args, reserve_up_front: int = 0, case_id: Optional[str] = None,
+                     refused_call: str = "read_document", **kwargs):
+    """Run fn(*args, **kwargs) for a request that may make live AI calls (see caps.budget; a no-op
+    unless live). `reserve_up_front` calls are reserved before any work: if they do not fit, or
+    usage cannot be counted, the request is refused (429 / 503) and, for an existing engine Case
+    (`case_id`), the refusal is a "live_call_refused" event on its Case timeline. With nothing
+    reserved up front nothing is checked until a live call is about to happen."""
+    peer = request.client.host if request.client else None
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(caps.budget(caps.platform_ip(request.headers, peer), reserve_up_front))
+        except (caps.CapExceeded, caps.CapsUnavailable) as e:
+            if case_id is not None:
+                _engine()[0].record_live_call_refusal(case_id, model_usage.refusal(refused_call, e, reserve_up_front))
+            raise
+        return fn(*args, **kwargs)
+
+
+def live_reads_needed(blobs, index: Optional[dict] = None) -> int:
+    """How many of these uploads a live Reader would read with the model: readable file types,
+    minus copies of synthetic samples, which are read from their sidecars (`index`: sha256 ->
+    sidecar; default the samples_20 index used by v2)."""
+    if mode() != "live":
+        return 0
+    if index is None:
+        from case_engine import sample_sidecar_index
+        index = sample_sidecar_index()
+    return sum(1 for _, d in blobs if sniff(d) and hashlib.sha256(d).hexdigest() not in index)
 
 
 def today_ph(now: datetime | None = None) -> date:
@@ -158,12 +221,20 @@ def parse_json(text: str):
 
 def read_live(name: str, data: bytes, media: str):
     import anthropic  # imported lazily so offline mode needs no key
-    client = anthropic.Anthropic(timeout=25.0, max_retries=1)
-    msg = client.messages.create(
-        model=MODEL, max_tokens=500,
-        messages=[{"role": "user", "content": [to_block(data, media), {"type": "text", "text": PROMPT}]}],
-    )
+    block = to_block(data, media)
+    # capped and recorded in one place (reserved up front by /check); no room means no call
+    msg = model_usage.live_call("read_document_v1", MODEL, lambda: anthropic.Anthropic(
+        timeout=25.0, max_retries=1).messages.create(
+        model=MODEL, max_tokens=500, messages=[{"role": "user", "content": [block, {"type": "text", "text": PROMPT}]}]))
     return parse_json("".join(b.text for b in msg.content if b.type == "text"))
+
+
+def v1_sidecar_index() -> dict:
+    """sha256 of every v1 sample image (samples/) -> its recorded reading."""
+    if not hasattr(v1_sidecar_index, "cache"):
+        v1_sidecar_index.cache = {hashlib.sha256(p.read_bytes()).hexdigest(): p.with_suffix(".json")
+                                  for p in SAMPLES.glob("*.png") if p.with_suffix(".json").is_file()}
+    return v1_sidecar_index.cache
 
 
 def read_offline(name: str, data: bytes, media: str):
@@ -205,13 +276,24 @@ def clean(x):
     }
 
 
+CAPPED_NOTE = "not read: the demo's limit on live AI calls was reached or usage could not be counted"
+
+
 def read_one(name: str, data: bytes):
+    """Sidecar first: bytes matching a synthetic sample are read from its recorded reading, even
+    with a key set. Only other files are read live."""
     media = sniff(data)
     if media is None:
         return {**clean({}), "legibility_note": "unsupported file type (use PNG, JPEG, WEBP, GIF or PDF)"}
+    side = v1_sidecar_index().get(hashlib.sha256(data).hexdigest())
     try:
-        raw = read_live(name, data, media) if mode() == "live" else read_offline(name, data, media)
+        if side is not None:
+            raw = json.loads(side.read_text())
+        else:
+            raw = read_live(name, data, media) if mode() == "live" else read_offline(name, data, media)
         return clean(raw)
+    except (caps.CapExceeded, caps.CapsUnavailable):  # not a document problem: the read never happened
+        return {**clean({}), "legibility_note": CAPPED_NOTE}
     except Exception as e:  # one bad file must not sink the whole check
         log.warning("read failed: %s", type(e).__name__)  # never log content, names or keys
         return {**clean({}), "legibility_note": f"could not read file ({type(e).__name__})"}
@@ -300,8 +382,15 @@ def gap_text(applicant: str, items, unrecognised):
 # ---------- HTTP ----------
 
 @app.get("/")
-def index():
-    return FileResponse(BASE / "static" / "index.html")
+def officer_screen():
+    """The Loan officer's screen: Case queue, Case review, Case timeline, Loan file, decisions, metrics."""
+    return FileResponse(BASE / "static" / "officer.html")
+
+
+@app.get("/borrower")
+def borrower_view():
+    """The simulated Borrower view for one Case (?case=<engine case id>), operated by a presenter."""
+    return FileResponse(BASE / "static" / "borrower.html")
 
 
 @app.get("/status")
@@ -311,14 +400,17 @@ def status():
             "policy_sha": POLICY_SHA, "prompt_sha": PROMPT_SHA}
 
 
-def read_all(blobs: list[tuple[str, bytes]]) -> list[dict]:
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        return list(pool.map(lambda b: read_one(*b), blobs))
+def read_all(blobs: list[tuple[str, bytes]]) -> tuple[list[dict], list[dict]]:
+    """The readings, and the usage of every live model call made for them."""
+    with model_usage.meter() as m, ThreadPoolExecutor(max_workers=6) as pool:
+        # each worker runs in a copy of this request's context: its caps budget and usage meter
+        futures = [pool.submit(copy_context().run, read_one, *b) for b in blobs]
+        return [f.result() for f in futures], m.calls
 
 
 @app.post("/check")
-async def check(applicant: str = Form(""), use_samples: str = Form(""),
-                files: list[UploadFile] = File(default=[])):
+async def check(request: Request, applicant: str = Form(""), use_samples: str = Form(""),
+                synthetic_ack: str = Form(""), files: list[UploadFile] = File(default=[])):
     applicant = applicant.strip()
     if not applicant or len(applicant) > 120:
         raise HTTPException(400, "Enter the applicant's name (max 120 characters).")
@@ -327,6 +419,8 @@ async def check(applicant: str = Form(""), use_samples: str = Form(""),
             "No reader configured. Set ANTHROPIC_API_KEY for live mode, or start with DEMO_OFFLINE=1 for the synthetic sample set."})
 
     blobs = []
+    if not use_samples:
+        require_ack(synthetic_ack)
     if use_samples:
         blobs = [(p.name, p.read_bytes()) for p in sorted(SAMPLES.glob("*.png"))]
     else:
@@ -336,7 +430,8 @@ async def check(applicant: str = Form(""), use_samples: str = Form(""),
     if not blobs:
         raise HTTPException(400, "Add at least one document.")
 
-    results = await run_in_threadpool(read_all, blobs)
+    results, used = await run_in_threadpool(with_live_budget, request, read_all, blobs, refused_call="read_document_v1",
+                                            reserve_up_front=live_reads_needed(blobs, v1_sidecar_index()))
     docs = {}
     for (name, _), r in zip(blobs, results):
         key, n = name, 2
@@ -348,7 +443,7 @@ async def check(applicant: str = Form(""), use_samples: str = Form(""),
     counts = {s: sum(1 for i in items if i["status"] == s) for s in ("present", "problem", "missing")}
     return {"applicant": applicant, "mode": mode(), "items": items, "unrecognised": unrecognised,
             "counts": counts, "documents": docs, "text": gap_text(applicant, items, unrecognised),
-            "policy_sha": POLICY_SHA, "prompt_sha": PROMPT_SHA}
+            "policy_sha": POLICY_SHA, "prompt_sha": PROMPT_SHA, "model_calls": used}
 
 
 # ---------- HTTP v2: loan file assembly (lookup -> process -> solution) ----------
@@ -488,8 +583,24 @@ def v2_case_file(case_id: str, name: str):
     return FileResponse(allowed[name], media_type="image/png")
 
 
+def _on_timeline(tl):
+    """The stateless replay has no stored Case: each live AI call it makes (or the caps refuse) is
+    logged on its in-request Timeline, which the response carries."""
+    def listen(kind, rec):
+        if kind == "model_call":
+            actor, step = model_usage.CALLS[rec["call"]]
+            tl.log(actor, "model_call", {"step": f"{step}[live:{rec['model']}]"}, rec)
+        else:
+            tl.log("system", "live_call_refused", {"step": f"caps[{rec['call']}]"}, rec)
+    return model_usage.meter(listen)
+
+
 @app.post("/v2/cases/{case_id}/evaluate")
-def v2_evaluate(case_id: str, body: EvaluateRequest = EvaluateRequest()):
+def v2_evaluate(request: Request, case_id: str, body: EvaluateRequest = EvaluateRequest()):
+    return with_live_budget(request, _v2_evaluate, case_id, body)
+
+
+def _v2_evaluate(case_id: str, body: EvaluateRequest):
     lookup, process, solution = _layers()
     case = _case_or_404(case_id)
     reader = v2_reader(body.reader)
@@ -497,36 +608,46 @@ def v2_evaluate(case_id: str, body: EvaluateRequest = EvaluateRequest()):
     as_of = date.fromisoformat(_cases_file()["as_of"])
     intake = process.load_case(case_id)
     tl = lookup.Timeline(case_id)
-    out = solution.run_case(intake, as_of, reader=reader, mode=msg_mode, language=body.language, timeline=tl)
+    with _on_timeline(tl):
+        out = solution.run_case(intake, as_of, reader=reader, mode=msg_mode, language=body.language, timeline=tl)
     return _guard(_envelope(case, intake, [_round(1, out, solution)], tl, reader, msg_mode, as_of))
 
 
 @app.post("/v2/cases/{case_id}/followup")
-def v2_followup(case_id: str, language: str = Form(""), use_samples: str = Form(""),
-                files: list[UploadFile] = File(default=[])):
+def v2_followup(request: Request, case_id: str, language: str = Form(""), use_samples: str = Form(""),
+                synthetic_ack: str = Form(""), files: list[UploadFile] = File(default=[])):
     """One return visit: the first visit is recomputed (deterministic), then the new documents
     replace earlier uploads for the same checklist items and the case is processed again."""
-    lookup, process, solution = _layers()
     case = _case_or_404(case_id)
     if language and language not in V2_LANGS:
         raise HTTPException(400, f"language must be one of {', '.join(V2_LANGS)}")
+    blobs = []
+    if not use_samples:
+        require_ack(synthetic_ack)
+        if not files:
+            raise HTTPException(400, "Add at least one document, or set use_samples=1.")
+        blobs = read_capped(files)
+    # each upload is read twice here (to see what it replaces, then in the second visit)
+    return with_live_budget(request, _v2_followup, case_id, case, language, use_samples, blobs,
+                            reserve_up_front=2 * live_reads_needed(blobs))
+
+
+def _v2_followup(case_id, case, language, use_samples, blobs):
+    lookup, process, solution = _layers()
     reader, msg_mode = v2_reader(), ("live" if mode() == "live" else "offline")
     as_of = date.fromisoformat(_cases_file()["as_of"])
     intake = process.load_case(case_id)
     tl = lookup.Timeline(case_id)
-    first = solution.run_case(intake, as_of, reader=reader, mode=msg_mode, language=language or None, timeline=tl)
-
-    with tempfile.TemporaryDirectory(prefix="ruribot_visit2_") as tmp:
+    with _on_timeline(tl), tempfile.TemporaryDirectory(prefix="ruribot_visit2_") as tmp:
+        first = solution.run_case(intake, as_of, reader=reader, mode=msg_mode, language=language or None, timeline=tl)
         if use_samples:
             fu = _followups().get(case_id)
             if not fu:
                 raise HTTPException(400, f"No sample follow-up documents for {case_id}; upload files instead.")
             new_files = [str(SAMPLES_20 / f) for f in fu["files"]]
         else:
-            if not files:
-                raise HTTPException(400, "Add at least one document, or set use_samples=1.")
             new_files, index = [], _sample_index()
-            for i, (fname, data) in enumerate(read_capped(files), start=1):
+            for i, (fname, data) in enumerate(blobs, start=1):
                 stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(fname).stem)[:60] or "file"
                 dest = Path(tmp) / f"visit2_{i:02d}_{stem}{Path(fname).suffix[:8] or '.bin'}"
                 dest.write_bytes(data)
@@ -538,7 +659,7 @@ def v2_followup(case_id: str, language: str = Form(""), use_samples: str = Form(
         second = solution.run_case(intake2, as_of, reader=reader, mode=msg_mode, language=language or None, timeline=tl)
         superseded = [Path(f).name for f in intake.files if f not in intake2.files]
         rounds = [_round(1, first, solution), _round(2, second, solution, new_files, superseded)]
-        return _guard(_envelope(case, intake, rounds, tl, reader, msg_mode, as_of))
+    return _guard(_envelope(case, intake, rounds, tl, reader, msg_mode, as_of))
 
 
 @app.get("/v2/queue")
@@ -561,15 +682,19 @@ def v2_queue():
 
 
 # ---------- HTTP v2: stateful cases (case_engine.py) ----------
-# A case lives across visits; every step is appended to its hash-chained audit log.
+# A case lives across visits; every step is appended to its hash-chained Case timeline.
 # Agent output never carries a decision: every loan file's officer_decision is "pending".
 # The one route that records a decision is /officer-decision, where a named loan officer records
-# their own call on a loan file they opened. It is logged; RuriBot never calls it.
+# their own call on a loan file they opened. It is on the Case timeline; RuriBot never calls it.
 
 def _engine():
     import case_engine
+    import case_store
     if not hasattr(_engine, "inst"):
-        _engine.inst = case_engine.CaseEngine()
+        try:
+            _engine.inst = case_engine.CaseEngine()
+        except case_store.StoreUnavailable as e:  # on Vercel without a database: fail closed
+            raise HTTPException(503, str(e))
     return _engine.inst, case_engine
 
 
@@ -596,6 +721,7 @@ def _engine_view(st) -> JSONResponse:
                  "application_id": st.application_id, "preferred_language": st.preferred_language,
                  "followup_available": st.sample_case in _followups()},
         "as_of": st.as_of.isoformat(), "reader": st.reader, "message_mode": st.message_mode,
+        "policy_sha": st.policy_sha, "prompt_sha": st.prompt_sha,  # versions the Case was opened with
         "status": st.status, "status_history": [list(h) for h in st.status_history],
         "officer_views": list(st.officer_views),
         "rounds":[{"round": v.visit, "status": v.status, "files": list(v.files), "new_files": list(v.new_files),
@@ -637,11 +763,12 @@ class OfficerDecisionRequest(BaseModel):
 
 
 @app.post("/v2/engine/cases", status_code=201)
-def engine_open(body: OpenCaseRequest):
+def engine_open(request: Request, body: OpenCaseRequest):
     eng, _ = _engine()
     _case_or_404(body.sample_case)
     msg_mode = "live" if mode() == "live" else "offline"
-    st = _engine_call(eng.open_case, body.sample_case, language=body.language, reader=v2_reader(), message_mode=msg_mode)
+    st = with_live_budget(request, _engine_call, eng.open_case, body.sample_case, language=body.language,
+                          reader=v2_reader(), message_mode=msg_mode)
     resp = _engine_view(st)
     resp.status_code = 201
     return resp
@@ -660,7 +787,8 @@ def engine_get(case_id: str):
 
 
 @app.post("/v2/engine/cases/{case_id}/documents")
-def engine_documents(case_id: str, use_samples: str = Form(""), files: list[UploadFile] = File(default=[])):
+def engine_documents(request: Request, case_id: str, use_samples: str = Form(""), synthetic_ack: str = Form(""),
+                     files: list[UploadFile] = File(default=[])):
     """A return visit: new documents replace earlier uploads for the same checklist items."""
     eng, _ = _engine()
     st = _engine_call(eng.get, case_id)
@@ -668,48 +796,57 @@ def engine_documents(case_id: str, use_samples: str = Form(""), files: list[Uplo
         fu = _followups().get(st.sample_case)
         if not fu:
             raise HTTPException(400, f"No sample follow-up documents for {st.sample_case}; upload files instead.")
-        return _engine_view(_engine_call(eng.submit_documents, case_id, [str(SAMPLES_20 / f) for f in fu["files"]]))
+        return _engine_view(with_live_budget(request, _engine_call, eng.submit_documents, case_id,
+                                             [str(SAMPLES_20 / f) for f in fu["files"]]))
+    require_ack(synthetic_ack)
     if not files:
         raise HTTPException(400, "Add at least one document, or set use_samples=1.")
     blobs = read_capped(files)
-    with tempfile.TemporaryDirectory(prefix="ruribot_upload_") as tmp:
-        paths, names = [], []
-        for i, (fname, data) in enumerate(blobs, start=1):
-            p = Path(tmp) / f"upload_{i:02d}"
-            p.write_bytes(data)
-            paths.append(str(p))
-            names.append(Path(fname).name)
-        return _engine_view(_engine_call(eng.submit_documents, case_id, paths, upload_names=names))
+
+    def submit():
+        # the bytes live only for this request: the engine keeps readings, never documents
+        with tempfile.TemporaryDirectory(prefix="ruribot_upload_") as tmp:
+            paths, names = [], []
+            for i, (fname, data) in enumerate(blobs, start=1):
+                p = Path(tmp) / f"upload_{i:02d}"
+                p.write_bytes(data)
+                paths.append(str(p))
+                names.append(Path(fname).name)
+            return _engine_call(eng.submit_documents, case_id, paths, upload_names=names)
+    return _engine_view(with_live_budget(request, submit, reserve_up_front=live_reads_needed(blobs), case_id=case_id))
 
 
 @app.post("/v2/engine/cases/{case_id}/officer-view")
 def engine_officer_view(case_id: str, body: OfficerViewRequest):
-    """Logs that a person opened the loan file. It records who looked, never a decision."""
+    """Records on the Case timeline that a person opened the loan file: who looked, never a decision."""
     eng, _ = _engine()
     return _engine_view(_engine_call(eng.record_officer_view, case_id, body.officer))
 
 
 @app.post("/v2/engine/cases/{case_id}/replies")
-def engine_reply(case_id: str, body: BorrowerReplyRequest):
+def engine_reply(request: Request, case_id: str, body: BorrowerReplyRequest):
     """A borrower's chat reply: logged as written, read against the case's current file and answered
     with citations. Documents still come in through /documents; a reply changes no status."""
     eng, _ = _engine()
-    return _engine_view(_engine_call(eng.record_borrower_reply, case_id, body.text, channel=body.channel))
+    return _engine_view(with_live_budget(request, _engine_call, eng.record_borrower_reply, case_id, body.text,
+                                         channel=body.channel))
 
 
 @app.post("/v2/engine/cases/{case_id}/officer-decision")
-def engine_officer_decision(case_id: str, body: OfficerDecisionRequest):
+def engine_officer_decision(request: Request, case_id: str, body: OfficerDecisionRequest):
     """Records a loan officer's own decision on the loan file version they opened. RuriBot does not
     call this and nothing in the agent pipeline produces its input."""
     eng, _ = _engine()
-    return _engine_view(_engine_call(eng.record_officer_decision, case_id, body.officer, body.decision,
-                                     body.loan_file_sha256, reason=body.reason, items=body.items,
-                                     underwriting_reviewed=body.underwriting_reviewed))
+    # "more info requested" writes a borrower message: a live rewrite if the caps allow, else the
+    # template. Nothing is reserved up front, so the officer's own decision is always recordable.
+    return _engine_view(with_live_budget(request, _engine_call, eng.record_officer_decision, case_id, body.officer,
+                                         body.decision, body.loan_file_sha256, reason=body.reason, items=body.items,
+                                         underwriting_reviewed=body.underwriting_reviewed))
 
 
 @app.get("/v2/engine/cases/{case_id}/metrics")
 def engine_case_metrics(case_id: str):
-    """Per-case process metrics, replayed from the audit log, with the events behind each figure."""
+    """Per-case process metrics, replayed from the Case timeline, with the events behind each figure."""
     import metrics
     eng, _ = _engine()
     return {**_engine_call(eng.metrics, case_id).model_dump(mode="json"), "definitions": metrics.DEFINITIONS}
@@ -754,7 +891,7 @@ class OfficerSearchRequest(BaseModel):
 
 @app.post("/v2/engine/cases/{case_id}/policy-search")
 def engine_policy_search(case_id: str, body: OfficerSearchRequest):
-    """An officer's search while reviewing a case: logged to the case's audit trail."""
+    """An officer's search while reviewing a case: recorded on the Case timeline."""
     eng, _ = _engine()
     res = _engine_call(eng.record_officer_search, case_id, body.officer, body.q, k=max(1, min(body.k, 20)))
     return res.model_dump(mode="json")

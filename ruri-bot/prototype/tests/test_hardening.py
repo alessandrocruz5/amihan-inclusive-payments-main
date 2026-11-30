@@ -52,7 +52,7 @@ def test_today_ph():
 
 def test_upload_over_cap_413(client, offline):
     big = b"\x89PNG" + b"0" * 2_100_000
-    r = client.post("/check", data={"applicant": "Juan Dela Cruz"},
+    r = client.post("/check", data={"applicant": "Juan Dela Cruz", "synthetic_ack": "1"},
                     files=[("files", ("a.png", big, "image/png")), ("files", ("b.png", big, "image/png"))])
     assert r.status_code == 413
     assert "4 MB" in r.json()["detail"]
@@ -65,7 +65,7 @@ def test_engine_upload_over_cap_413(client, offline, monkeypatch, tmp_path):
     assert case.status_code == 201
     cid = case.json()["engine_case_id"]
     big = b"\x89PNG" + b"0" * 2_100_000
-    r = client.post(f"/v2/engine/cases/{cid}/documents",
+    r = client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"},
                     files=[("files", ("a.png", big, "image/png")), ("files", ("b.png", big, "image/png"))])
     assert r.status_code == 413
     monkeypatch.delattr(app._engine, "inst", raising=False)

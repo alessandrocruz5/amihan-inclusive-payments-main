@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ruri
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: ruri-bot/prototype
+    env:
+      # Store tests use scratch schemas on the default database; the app database is migrated separately.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      PG_APP_URL: postgresql://postgres:postgres@localhost:5432/ruri
+      DEMO_OFFLINE: "1"
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version-file: ruri-bot/prototype/.python-version
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install dependencies
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv/bin/python -r requirements-dev.txt
+
+      - name: Compile
+        run: .venv/bin/python -m compileall -q -x '\.venv' .
+
+      - name: Pytest (Postgres tests must not skip)
+        run: |
+          set -o pipefail
+          .venv/bin/python -m pytest -q -rs 2>&1 | tee "$RUNNER_TEMP/pytest.log"
+          if grep -qE '[0-9]+ skipped' "$RUNNER_TEMP/pytest.log"; then
+            echo "::error::pytest skipped tests; TEST_DATABASE_URL must make every Postgres test run"
+            exit 1
+          fi
+
+      - name: Migrate the app database
+        run: |
+          DATABASE_URL="$PG_APP_URL" .venv/bin/python pg_store.py migrate
+          DATABASE_URL="$PG_APP_URL" .venv/bin/python pg_store.py migrate  # repeatable: second run is a no-op
+
+      - name: Check scripts (file store and Postgres)
+        run: |
+          set -o pipefail
+          checks="check_lookup check_process check_case_engine check_planner check_policy_search check_replies check_solution check_metrics check_recommendations"
+          for store in file postgres; do
+            if [ "$store" = postgres ]; then export DATABASE_URL="$PG_APP_URL"; else unset DATABASE_URL; fi
+            for f in $checks; do
+              echo "::group::$f ($store store)"
+              out=$(.venv/bin/python "$f.py" 2>&1) || { echo "$out"; echo "::error::$f.py exited non-zero ($store store)"; exit 1; }
+              echo "$out" | grep -E '^(PASS|FAIL)' || true
+              echo "::endgroup::"
+              if echo "$out" | grep -qE '^FAIL'; then echo "::error::$f.py FAIL ($store store)"; exit 1; fi
+              echo "$out" | grep -qE '^PASS' || { echo "$out"; echo "::error::$f.py printed no PASS ($store store)"; exit 1; }
+            done
+          done
+
+      - name: HTTP checks against an offline server (file store and Postgres)
+        run: |
+          for store in file postgres; do
+            if [ "$store" = postgres ]; then export DATABASE_URL="$PG_APP_URL"; else unset DATABASE_URL; export CASE_STORE_DIR="$RUNNER_TEMP/case_store"; fi
+            .venv/bin/python -m uvicorn app:app --port 8765 --log-level warning &
+            pid=$!
+            for i in $(seq 1 60); do curl -fs http://127.0.0.1:8765/healthz >/dev/null && break; sleep 1; done
+            curl -fs http://127.0.0.1:8765/healthz >/dev/null || { echo "::error::server did not start ($store store)"; exit 1; }
+            status=0
+            .venv/bin/python check_samples.py http://127.0.0.1:8765 || status=1
+            .venv/bin/python check_v2_api.py http://127.0.0.1:8765 || status=1
+            kill $pid; wait $pid 2>/dev/null || true
+            [ $status -eq 0 ] || { echo "::error::HTTP checks failed ($store store)"; exit 1; }
+          done

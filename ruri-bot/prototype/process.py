@@ -19,6 +19,7 @@ Readers:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -34,7 +35,9 @@ if __name__ == "__main__":  # run as a script: make sure we are inside the proje
 
 from pydantic import BaseModel, ConfigDict  # noqa: E402
 
+import caps
 import lookup
+import model_usage
 from app import DOC_TYPES, MODEL, names_match, norm_tokens, sniff, to_block
 from lookup import PH_TZ, Timeline
 
@@ -85,6 +88,19 @@ def _unreadable(note: str) -> dict:
     return {"doc_type": "other", "legible": False, "legibility_note": note, "name_on_document": None,
             "issue_date": None, "expiry_date": None, "address": None, "birth_date": None,
             "farm_location": None, "amounts": dict(NO_AMOUNTS), "tamper_indicators": []}
+
+
+CAPPED_NOTE = ("not read: the demo's limit on live AI calls was reached or usage could not be counted; "
+               "the document itself was not checked, upload it again later")
+UPLOAD_GONE_NOTE = "earlier upload is no longer stored and its reading could not be reused: please upload it again"
+
+
+def unavailable_document(name: str, doc_type: str = "other") -> "ExtractedDocument":
+    """Stands in for an earlier upload whose bytes are gone (uploads live only in one server
+    process's temporary directory) and whose stored extraction is missing or changed: an
+    illegible document of the type it was last read as, so the Case asks the borrower for it again."""
+    ext = coerce({**_unreadable(UPLOAD_GONE_NOTE), "doc_type": doc_type})
+    return ExtractedDocument(**ext.model_dump(), file=name, reader="unavailable")
 
 
 def _text(v) -> Optional[str]:
@@ -144,17 +160,22 @@ Fill every field of the schema:
 Use null for anything you cannot read. Never guess."""
 
 
+# The reader prompt version each Case records (spec user story 48), next to its policy version.
+PROMPT_SHA = hashlib.sha256(LIVE_PROMPT.encode()).hexdigest()[:12]
+
+
 class ReaderDeclined(Exception):
     pass
 
 
 def read_live(data: bytes, media: str) -> Extraction:
     import anthropic  # lazy: offline mode needs no SDK credentials
-    client = anthropic.Anthropic(timeout=25.0, max_retries=1)
-    resp = client.messages.parse(
-        model=MODEL, max_tokens=16000, output_format=Extraction,
-        messages=[{"role": "user", "content": [to_block(data, media), {"type": "text", "text": LIVE_PROMPT}]}],
-    )
+    block = to_block(data, media)
+    # capped and recorded in one place; over the caps no call is made (read_document notes it)
+    resp = model_usage.live_call("read_document", MODEL, lambda: anthropic.Anthropic(timeout=25.0, max_retries=1)
+                                 .messages.parse(model=MODEL, max_tokens=16000, output_format=Extraction,
+                                                 messages=[{"role": "user", "content": [
+                                                     block, {"type": "text", "text": LIVE_PROMPT}]}]))
     if resp.stop_reason == "refusal":
         raise ReaderDeclined("model declined to read this document")
     if resp.parsed_output is None:
@@ -173,17 +194,34 @@ def default_reader() -> Reader:
     return "live" if os.environ.get("ANTHROPIC_API_KEY") else "offline"
 
 
+def _sample_sidecar(data: bytes) -> Optional[Path]:
+    """The recorded Reader output for a synthetic sample with exactly these bytes, if any."""
+    import hashlib
+
+    from case_engine import sample_sidecar_index  # lazy: case_engine imports this module
+    return sample_sidecar_index().get(hashlib.sha256(data).hexdigest())
+
+
 def read_document(path: Path, reader: Reader) -> ExtractedDocument:
+    """Sidecar first: bytes matching a synthetic sample are read from its recorded output, even
+    with a key set, so the sample Cases never depend on the model. `reader` on the result names
+    the Reader that actually read the file: "offline-sidecar" or "live:<model>"."""
     label = f"live:{MODEL}" if reader == "live" else "offline-sidecar"
     try:
         data = path.read_bytes()
         media = sniff(data)
+        side = _sample_sidecar(data) if media else None
         if media is None:
             ext = Extraction(**_unreadable("unsupported file type (use PNG, JPEG, WEBP, GIF or PDF)"))
+        elif side is not None:
+            label = "offline-sidecar"
+            ext = coerce(json.loads(side.read_text()))
         elif reader == "live":
             ext = coerce(read_live(data, media).model_dump())
         else:
             ext = read_offline(path)
+    except (caps.CapExceeded, caps.CapsUnavailable):  # not a document problem: the read never happened
+        ext = Extraction(**_unreadable(CAPPED_NOTE))
     except Exception as e:  # one bad file must not sink the case
         ext = Extraction(**_unreadable(f"could not read file ({type(e).__name__})"))
     return ExtractedDocument(**ext.model_dump(), file=path.name, reader=label)
@@ -546,6 +584,14 @@ def _extract_outputs(d: ExtractedDocument) -> dict:
             "tamper_indicators": len(d.tamper_indicators)}
 
 
+def _case_reader(docs: list[ExtractedDocument], reader: Reader) -> str:
+    """The Reader that read this file: live only when at least one document was read live."""
+    live = f"live:{MODEL}"
+    if not docs:
+        return live if reader == "live" else "offline-sidecar"
+    return live if any(d.reader == live for d in docs) else "offline-sidecar"
+
+
 def process_case(intake: CaseIntake, as_of: Optional[date] = None, reader: Optional[Reader] = None,
                  timeline: Optional[Timeline] = None, known: Optional[dict[str, ExtractedDocument]] = None,
                  reused: Optional[dict[str, dict]] = None) -> ProcessResult:
@@ -634,7 +680,7 @@ def process_case(intake: CaseIntake, as_of: Optional[date] = None, reader: Optio
     status = "incomplete" if gaps else ("flagged" if flags else "ready_for_review")
     result = ProcessResult(
         case_id=intake.case_id, applicant=intake.applicant, as_of=as_of,
-        reader=f"live:{MODEL}" if reader == "live" else "offline-sidecar",
+        reader=_case_reader(docs, reader),
         policy_version=rules.policy_version, policy_sha256=rules.policy_sha256, status=status,
         checklist=checklist, gaps=gaps, unrecognised=unrecognised, flags=tuple(flags),
         not_checked=tuple(not_checked),

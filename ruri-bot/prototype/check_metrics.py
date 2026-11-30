@@ -24,6 +24,7 @@ import _venv
 _venv.ensure()
 
 import case_engine  # noqa: E402
+import case_store  # noqa: E402
 import metrics  # noqa: E402
 
 S = Path(__file__).parent / "samples_20"
@@ -145,7 +146,8 @@ expect("csv formula neutralised", rows[3][2][:2], "'=")
 expect("csv empty is blank", rows[3][rows[0].index("seconds_to_complete")], "")
 
 # ---------- engine: real flows ----------
-store = Path(tempfile.mkdtemp(prefix="ruribot_metrics_"))
+store_dir = Path(tempfile.mkdtemp(prefix="ruribot_metrics_"))
+store = case_store.scratch_store(store_dir)  # a fresh Postgres schema when DATABASE_URL is set, else files in store_dir
 eng = case_engine.CaseEngine(store)
 x = eng.open_case("C03")
 eng.record_officer_view(x.case_id, "o")
@@ -176,7 +178,7 @@ for mm in (mx, my, mz):
 eng2 = case_engine.CaseEngine(store)
 expect("replay", [eng2.metrics(v.case_id) for v in (x, y, z)], [mx, my, mz])
 expect("all_metrics", len(eng.all_metrics()), 3)
-shutil.rmtree(store, ignore_errors=True)
+shutil.rmtree(store_dir, ignore_errors=True)
 
 print(f"exact scenarios, summary, csv, engine flows: {'all as expected' if not fails else str(len(fails)) + ' problem(s)'}")
 if fails:

@@ -53,6 +53,12 @@ DEFINITIONS = {
     "documents_reused": "Documents not read again because an earlier, hash-verified reading was reused.",
     "iterations": "Agent loop iterations (plan -> act -> check).",
     "plans_not_followed": "Iterations where the run differed from its plan.",
+    "model_calls": "Live model calls made for this case (document reads, borrower-message rewrites, reply readings). "
+                   "Sidecar reads, reused readings and templates make none.",
+    "input_tokens": "Input tokens over those calls, including cache reads and writes.",
+    "output_tokens": "Output tokens over those calls.",
+    "cost_usd": "Estimated model cost in USD: each call's tokens at the per-model prices in model_usage.py "
+                "(an estimate, not an invoice). Zero for a case read only from sidecars.",
 }
 
 
@@ -86,6 +92,11 @@ class CaseMetrics(_Strict):
     documents_reused: Optional[int]
     iterations: Optional[int]
     plans_not_followed: Optional[int]
+    model_calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    unpriced_model_calls: int              # calls whose model has no price: their cost is not in cost_usd
     evidence: dict[str, tuple[int, ...]]   # metric -> event seqs it was computed from
 
 
@@ -121,6 +132,7 @@ def case_metrics(case_id: str, events: list[dict]) -> CaseMetrics:
     replies = replies_officer = 0
     outcomes = []
     request_seqs = []
+    calls = []
     for e in events:
         k, p, s = e["kind"], e["payload"], e["seq"]
         if k == "documents_submitted":
@@ -164,6 +176,10 @@ def case_metrics(case_id: str, events: list[dict]) -> CaseMetrics:
             cite("replies_for_officer", s)
         elif k == "plan_outcome":
             outcomes.append(e)
+        elif k == "model_call":
+            calls.append(e)
+            for m in ("model_calls", "input_tokens", "output_tokens", "cost_usd"):
+                cite(m, s)
 
     def at(seq):
         return next(x["at"] for x in events if x["seq"] == seq)
@@ -215,6 +231,12 @@ def case_metrics(case_id: str, events: list[dict]) -> CaseMetrics:
         documents_read=osum("reads"), documents_reused=osum("reused"),
         iterations=len(outcomes) if outcomes else None,
         plans_not_followed=sum(1 for x in outcomes if not x["payload"]["followed"]) if outcomes else None,
+        model_calls=len(calls),
+        input_tokens=sum(c["payload"]["input_tokens"] + c["payload"]["cache_creation_input_tokens"]
+                         + c["payload"]["cache_read_input_tokens"] for c in calls),
+        output_tokens=sum(c["payload"]["output_tokens"] for c in calls),
+        cost_usd=round(sum(c["payload"]["cost_usd"] or 0 for c in calls), 6),
+        unpriced_model_calls=sum(1 for c in calls if c["payload"]["cost_usd"] is None),
         evidence={k: tuple(dict.fromkeys(v)) for k, v in ev.items()})
 
 
@@ -258,6 +280,10 @@ def summary(cases: list[CaseMetrics]) -> dict:
         "median_agent_processing_ms": _median([c.agent_processing_ms for c in cases]),
         "plans_not_followed": sum(c.plans_not_followed or 0 for c in with_plans),
         "cases_without_plan_data": len(cases) - len(with_plans),
+        "model_calls": sum(c.model_calls for c in cases),
+        "cost_usd": round(sum(c.cost_usd for c in cases), 6),
+        "mean_cost_usd_per_case": round(statistics.mean(c.cost_usd for c in cases), 6) if cases else None,
+        "unpriced_model_calls": sum(c.unpriced_model_calls for c in cases),
     }
 
 

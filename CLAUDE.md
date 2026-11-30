@@ -3,7 +3,7 @@
 ## Project Context
 RuriBot is an agentic pre-underwriting assistant built to improve **Higala Digital Lending** for rural banks, MFIs, and credit cooperatives in the Philippines. It takes incoming borrower applications and uploaded documents, verifies completeness and cross-document consistency, follows up with borrowers for missing items in their language, and assembles a cited loan file for a human loan officer to review.
 
-Reference architecture and 6-day build plan: `docs/loan-file-assembly-agent-plan.md`.
+Reference architecture and 6-day build plan: `docs/plans/2026-11-26-mvp-hardening/loan_file_assembly_agent_idea_a_project_documentation_6_day_dev_prompts.md`. Current spec and tickets: `.scratch/pilot-demo/`.
 
 ---
 

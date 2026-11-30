@@ -2,8 +2,8 @@
 
 1. A live call that fails after it was reserved under the caps must still land on the Case timeline
    (guardrail 5: every tool call is logged), with zero cost and the error class only.
-2. Writing a Case timeline to Postgres must not cost several database round trips per event: on
-   Neon each round trip is tens of milliseconds, and opening one Case took about a minute.
+2. Writing a Case timeline to Postgres must not cost a database round trip per event: from Vercel
+   each round trip to Neon is ~0.2 s. An engine operation writes its events in one statement.
 """
 import collections
 from types import SimpleNamespace
@@ -50,22 +50,58 @@ def test_failed_live_call_is_on_the_case_timeline_with_zero_cost(client, store, 
     assert client.get(f"/v2/engine/cases/{cid}/events").json()["verified"] is True
 
 
-def test_postgres_writes_one_statement_per_timeline_event(client, monkeypatch, pg_scratch, offline):
+@pytest.fixture
+def statements(monkeypatch):
+    """Counts the SQL statements this process sends to Postgres while the block runs."""
+    import contextlib
     import psycopg
-    monkeypatch.setenv("DATABASE_URL", pg_scratch)
-    monkeypatch.delattr(app._engine, "inst", raising=False)
-    counts = collections.Counter()
     orig = psycopg.Connection.execute
 
-    def counting(self, query, *a, **kw):
-        counts["statements"] += 1
-        return orig(self, query, *a, **kw)
+    @contextlib.contextmanager
+    def count():
+        counts = collections.Counter()
 
-    monkeypatch.setattr(psycopg.Connection, "execute", counting)
-    cid = _open(client, "C10")
-    opened = counts["statements"]
-    monkeypatch.setattr(psycopg.Connection, "execute", orig)
-    n_events = client.get(f"/v2/engine/cases/{cid}/events").json()["total"]
-    # one statement per event, plus a small fixed overhead (create, metadata, extractions, purge)
-    assert opened <= n_events + 25, f"{opened} statements for {n_events} events"
+        def counting(self, query, *a, **kw):
+            counts["statements"] += 1
+            return orig(self, query, *a, **kw)
+
+        monkeypatch.setattr(psycopg.Connection, "execute", counting)
+        try:
+            yield counts
+        finally:
+            monkeypatch.setattr(psycopg.Connection, "execute", orig)
+    return count
+
+
+@pytest.fixture
+def pg_engine(monkeypatch, pg_scratch, offline):
+    monkeypatch.setenv("DATABASE_URL", pg_scratch)
     monkeypatch.delattr(app._engine, "inst", raising=False)
+    yield
+    monkeypatch.delattr(app._engine, "inst", raising=False)
+
+
+# Each statement is a round trip to Neon (~0.2 s from Vercel): a Case operation writes its whole burst
+# of timeline events in one statement, so opening a Case or a return visit costs a handful of round
+# trips however many events it records (C10 records ~38 on opening).
+ROUND_TRIP_BUDGET = 15
+
+
+def test_opening_a_case_on_postgres_takes_a_handful_of_statements(client, pg_engine, statements):
+    with statements() as counts:
+        cid = _open(client, "C10")
+    n_events = client.get(f"/v2/engine/cases/{cid}/events").json()["total"]
+    assert n_events > 30  # the budget below is far below one statement per event
+    assert counts["statements"] <= ROUND_TRIP_BUDGET, f"{counts['statements']} statements for {n_events} events"
+
+
+def test_a_return_visit_on_a_new_instance_takes_a_handful_of_statements(client, pg_engine, statements, monkeypatch):
+    cid = _open(client, "C10")
+    before = client.get(f"/v2/engine/cases/{cid}/events").json()["total"]
+    monkeypatch.delattr(app._engine, "inst")  # another serverless instance: no head cached in this process
+    with statements() as counts:
+        r = client.post(f"/v2/engine/cases/{cid}/documents", data={"use_samples": "1"})
+    assert r.status_code == 200, r.text
+    body = client.get(f"/v2/engine/cases/{cid}/events").json()
+    assert body["total"] - before > 15 and body["verified"] is True
+    assert counts["statements"] <= ROUND_TRIP_BUDGET, f"{counts['statements']} statements for {body['total'] - before} events"

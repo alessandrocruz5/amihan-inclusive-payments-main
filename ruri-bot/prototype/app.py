@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import threading
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -401,7 +402,12 @@ def borrower_view():
 def status():
     return {"mode": mode(), "model": MODEL if mode() == "live" else None,
             "samples": sorted(p.name for p in SAMPLES.glob("*.png")),
-            "policy_sha": POLICY_SHA, "prompt_sha": PROMPT_SHA}
+            "policy_sha": POLICY_SHA, "prompt_sha": PROMPT_SHA, "case_store": _store_kind()}
+
+
+def _store_kind() -> str:
+    import case_store
+    return case_store.store_kind()
 
 
 def read_all(blobs: list[tuple[str, bytes]]) -> tuple[list[dict], list[dict]]:
@@ -691,14 +697,43 @@ def v2_queue():
 # The one route that records a decision is /officer-decision, where a named loan officer records
 # their own call on a loan file they opened. It is on the Case timeline; RuriBot never calls it.
 
+# Synthetic Cases opened into an empty temporary demo store (DEMO_EPHEMERAL_STORE=1), one per
+# scenario, so the open-cases list is not empty after a cold start. C01 starts in chat.
+DEMO_SEED = [
+    ("C01", "Magandang araw po. Gusto ko pong mag-apply ng agri loan para sa palay ngayong tag-ulan."),
+    ("C07", None),  # a missing document
+    ("C10", None),  # missing documents and a core-banking difference (the guided demo's borrower)
+    ("C13", None),  # a name that differs across documents
+    ("C19", None),  # a document that looks altered
+]
+_engine_lock = threading.Lock()
+
+
+def _seed_demo_cases(eng) -> None:
+    """Fill an empty temporary demo store. Every seeded Case is a normal Case: opened through
+    open_case and on its own hash-chained timeline, offline sidecar reading, no decision."""
+    if eng.list_cases():
+        return
+    for sample, text in DEMO_SEED:
+        try:
+            eng.open_case(sample, application_text=text)
+        except Exception:  # a seed failure must not take the app down
+            log.exception("demo seed failed for %s", sample)
+
+
 def _engine():
     import case_engine
     import case_store
     if not hasattr(_engine, "inst"):
-        try:
-            _engine.inst = case_engine.CaseEngine()
-        except case_store.StoreUnavailable as e:  # on Vercel without a database: fail closed
-            raise HTTPException(503, str(e))
+        with _engine_lock:
+            if not hasattr(_engine, "inst"):
+                try:
+                    eng = case_engine.CaseEngine()
+                except case_store.StoreUnavailable as e:  # on Vercel without a database: fail closed
+                    raise HTTPException(503, str(e))
+                if case_store.store_kind() == "temporary":
+                    _seed_demo_cases(eng)
+                _engine.inst = eng
     return _engine.inst, case_engine
 
 

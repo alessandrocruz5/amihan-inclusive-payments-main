@@ -4,7 +4,9 @@ The Case engine (case_engine.py) reads and writes timelines only through the Cas
 Implementations:
   - FileCaseStore: one directory per Case (events.jsonl + head.json), the local default.
   - PostgresCaseStore (pg_store.py): Neon in deployment, selected whenever DATABASE_URL is set.
-    On Vercel it is the only store: without DATABASE_URL there is no store (StoreUnavailable).
+    On Vercel it is the only store: without DATABASE_URL there is no store (StoreUnavailable),
+    unless DEMO_EPHEMERAL_STORE=1 opts in to a temporary, offline-only demo store (a FileCaseStore
+    in the instance's temp folder, seeded with synthetic Cases by app.py).
 
 No store keeps document bytes: uploads live only for the request that brought them. A later Visit
 reuses a document's stored extraction, matched by the sha256 recorded on the Case timeline.
@@ -311,17 +313,45 @@ def default_file_root() -> Path:
     return Path(os.environ.get("CASE_STORE_DIR") or (BASE / ".case_store"))
 
 
+def demo_store_enabled() -> bool:
+    """DEMO_EPHEMERAL_STORE=1 on a server with no database and no API key: an offline, synthetic-only
+    demo that keeps Cases in the instance's temporary folder. They are lost when the instance
+    restarts, and each serverless instance has its own. Opt-in only, never a silent fall back."""
+    return (os.environ.get("DEMO_EPHEMERAL_STORE") == "1" and not os.environ.get("DATABASE_URL")
+            and not os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def demo_store_root() -> Path:
+    import tempfile
+    return Path(os.environ.get("CASE_STORE_DIR") or (Path(tempfile.gettempdir()) / "ruribot_cases"))
+
+
+def store_kind() -> str:
+    """What from_env() would select: "database", "temporary" (demo store), "files" or "none"."""
+    if os.environ.get("DATABASE_URL"):
+        return "database"
+    if os.environ.get("VERCEL_ENV"):
+        return "temporary" if demo_store_enabled() else "none"
+    return "files"
+
+
 def from_env() -> CaseStore:
     """The Case store for this process, chosen from the environment at call time:
     DATABASE_URL set -> Postgres (schema from `python pg_store.py migrate`); on Vercel without it,
-    StoreUnavailable (never a silent fall back to files on a serverless instance); otherwise the
-    file store under CASE_STORE_DIR (default .case_store/)."""
+    the temporary demo store if DEMO_EPHEMERAL_STORE=1 (offline only, see demo_store_enabled),
+    else StoreUnavailable (never a silent fall back to files on a serverless instance); otherwise
+    the file store under CASE_STORE_DIR (default .case_store/)."""
     url = os.environ.get("DATABASE_URL")
     if url:
         import pg_store
         return pg_store.PostgresCaseStore(url)
     if os.environ.get("VERCEL_ENV"):
-        raise StoreUnavailable("Cases are unavailable: no Case database is configured (DATABASE_URL).")
+        if demo_store_enabled():
+            return FileCaseStore(demo_store_root())
+        why = (" DEMO_EPHEMERAL_STORE needs no ANTHROPIC_API_KEY (offline demo only)."
+               if os.environ.get("DEMO_EPHEMERAL_STORE") == "1" else
+               " For an offline demo without a database, set DEMO_EPHEMERAL_STORE=1.")
+        raise StoreUnavailable("Cases are unavailable: no Case database is configured (DATABASE_URL)." + why)
     return FileCaseStore(default_file_root())
 
 

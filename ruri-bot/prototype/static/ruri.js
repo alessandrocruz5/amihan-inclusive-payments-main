@@ -39,6 +39,7 @@ function statusBanner(onStatus) {
     if (s.mode === 'live') { b.className = ''; b.textContent = 'Live: documents are read by ' + s.model + '. Use synthetic documents only until compliance clears data handling.'; }
     else if (s.mode === 'offline') { b.className = 'offline'; b.textContent = 'Offline demo: answers come from sample sidecar files, not a model. Only synthetic samples work.'; }
     else { b.className = 'offline'; b.textContent = 'Offline: no API key, so documents are read from synthetic sidecar files and messages come from templates.'; }
+    if (s.case_store === 'temporary') b.textContent += ' Demo storage: cases are kept only until this server restarts, and five synthetic cases are opened when it starts.';
     if (onStatus) onStatus(s);
   }).catch(() => {});
 }

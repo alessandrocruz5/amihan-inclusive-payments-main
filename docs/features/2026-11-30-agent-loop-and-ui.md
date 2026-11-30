@@ -240,5 +240,7 @@ Status on 2026-11-30 (Windows, offline):
 5. **Windows retention purge.** `FileCaseStore.purge_created_before` deletes the Case folder while
    its lock file is open. Windows refuses this, so the Case is skipped. This affects local Windows
    runs only; Vercel runs Linux with Postgres.
-6. **Vercel.** The app needs `DATABASE_URL` (Neon) plus `python pg_store.py migrate`, and
-   `DEMO_PASSWORD`. See the README Deploy section.
+6. **Vercel.** For lasting Cases the app needs `DATABASE_URL` (Neon) plus
+   `python pg_store.py migrate`, and `DEMO_PASSWORD`. For an offline walkthrough without a database,
+   `DEMO_EPHEMERAL_STORE=1` keeps Cases in the instance's temp folder and opens five synthetic
+   Cases on start; they reset when the instance restarts. See the README Deploy section.

@@ -80,6 +80,7 @@ Every setting is listed, by name only, in `.env.example`. The ones that matter i
 |---|---|
 | `DEMO_PASSWORD` | Shared sign-in password. Rotating it signs everyone out. Required on Vercel |
 | `DATABASE_URL` | Neon Postgres. Required on Vercel: without it the app refuses Case routes (503) rather than lose Cases |
+| `DEMO_EPHEMERAL_STORE` | `1` = offline demo on Vercel without a database: Cases live in the instance's temp folder, reset on restart, and five synthetic Cases (C01, C07, C10, C13, C19) are opened on start. Ignored when `DATABASE_URL` or `ANTHROPIC_API_KEY` is set |
 | `IP_HASH_SALT` | Random secret for hashing client IPs in the caps. Required on Vercel when a live call is needed |
 | `ANTHROPIC_API_KEY` | Live AI calls. Production only, never Preview |
 | `LIVE_CAP_DAILY` / `LIVE_CAP_HOURLY_PER_CLIENT` | Caps on live AI calls (defaults 200 per 24 h, 30 per client per hour) |
@@ -118,6 +119,17 @@ Console spend limit is the hard backstop if the app's caps ever fail.
    decision and see it on the Case timeline; `/docs` returns 404.
 
 Vercel Hobby is non-commercial only; a paid pilot needs Pro.
+
+### Quick offline demo without a database
+
+For a demo of the synthetic Cases only, skip Neon. In Vercel set `DEMO_OFFLINE=1`,
+`DEMO_EPHEMERAL_STORE=1` and `DEMO_PASSWORD`, with no `DATABASE_URL` and no `ANTHROPIC_API_KEY`, then
+redeploy. The first request opens five synthetic Cases (clean and started in chat, missing document,
+core-banking difference, name mismatch, altered document) into the instance's temp folder.
+
+Limits: Cases reset whenever Vercel starts a new instance, and two instances do not share Cases, so
+a Case can occasionally return 404 under load or after idle time; open a new one. Use the database
+setup above for anything beyond a walkthrough.
 
 ## Stop spending, roll back
 

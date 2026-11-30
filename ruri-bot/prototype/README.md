@@ -62,7 +62,7 @@ sign-in, Cases are kept as files in `.case_store/`, and caps use an in-process c
 ```bash
 .venv/bin/python -m pytest -q        # Postgres tests use TEST_DATABASE_URL or an embedded pgserver
 for f in check_lookup check_process check_case_engine check_planner check_policy_search \
-         check_replies check_solution check_metrics check_recommendations check_application; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
+         check_replies check_solution check_metrics check_recommendations check_application check_sheets; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
 # with a server running:
 .venv/bin/python check_samples.py http://127.0.0.1:8000
 .venv/bin/python check_v2_api.py http://127.0.0.1:8000
@@ -84,6 +84,7 @@ Every setting is listed, by name only, in `.env.example`. The ones that matter i
 | `IP_HASH_SALT` | Random secret for hashing client IPs in the caps. Required on Vercel when a live call is needed |
 | `ANTHROPIC_API_KEY` | Live AI calls. Production only, never Preview |
 | `LIVE_CAP_DAILY` / `LIVE_CAP_HOURLY_PER_CLIENT` | Caps on live AI calls (defaults 200 per 24 h, 30 per client per hour) |
+| `/v2/metrics/sheet` | Pilot metrics as Google Sheets values (one row per Case, process figures only) |
 | `CASE_RETENTION_DAYS` | Cases older than this are purged (default 30; `off` keeps them) |
 
 ## Data handling

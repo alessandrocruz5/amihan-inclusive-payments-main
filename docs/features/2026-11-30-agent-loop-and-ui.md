@@ -111,6 +111,9 @@ is stored separately or estimated.
     tokens and estimated cost.
 - These measure the process only. None rates a borrower or feeds a decision.
 - **UI:** the Pilot metrics tab.
+- **Google Sheets export:** `GET /v2/metrics/sheet` (`sheets_export.py`) returns the same per-Case
+  figures as Sheets values: one header row, one row per Case, no applicant name, IDs or evidence.
+  Cells that start with `=`, `+`, `-` or `@` are escaped. `check_sheets.py` proves it matches the CSV.
 
 ## 5. Policy search
 
@@ -208,7 +211,7 @@ Run these from `ruri-bot/prototype`, offline. Each check script prints PASS or F
 
 ```bash
 for f in check_lookup check_process check_case_engine check_planner check_policy_search \
-         check_replies check_solution check_metrics check_recommendations check_application; do
+         check_replies check_solution check_metrics check_recommendations check_application check_sheets; do
   DEMO_OFFLINE=1 python $f.py; done
 python -m pytest -q
 ```
@@ -222,6 +225,7 @@ python -m pytest -q
 | Policy search | `check_policy_search.py` |
 | Recommendations, Higala step, guided demo | `check_recommendations.py` |
 | Borrower-started application | `check_application.py` |
+| Sheets export | `check_sheets.py` |
 | Screens (borrower view holds no officer-only content) | `tests/test_screens.py` |
 
 Status on 2026-11-30 (Windows, offline):
@@ -230,6 +234,11 @@ Status on 2026-11-30 (Windows, offline):
   issue under Known gaps.
 
 ## Known gaps
+
+- **Pending: automatic Sheets refresh.** The Pilot metrics tab is a manual snapshot. Two options are
+  open: (1) an Apps Script time trigger that fetches `/v2/metrics/sheet` (needs a shared token), or
+  (2) a Google service account that the app writes with (needs a Google Cloud setup). Not built; the
+  MCP Sheets connector cannot run on a schedule or from the app.
 
 1. **Timed follow-up.** The agent acts only when the borrower replies or uploads; nothing chases a
    silent borrower. The diagram's follow-up row expects it. Next item.

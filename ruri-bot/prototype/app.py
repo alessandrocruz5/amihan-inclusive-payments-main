@@ -961,6 +961,14 @@ def pilot_metrics_csv():
                     headers={"Content-Disposition": 'attachment; filename="ruribot_case_metrics.csv"'})
 
 
+@app.get("/v2/metrics/sheet")
+def pilot_metrics_sheet():
+    """The pilot metrics as Google Sheets values (sheets_export.py): process figures only."""
+    import sheets_export
+    eng, _ = _engine()
+    return sheets_export.payload(eng.all_metrics())
+
+
 @app.get("/v2/engine/cases/{case_id}/events")
 def engine_events(case_id: str, kind: Optional[str] = None):
     eng, _ = _engine()

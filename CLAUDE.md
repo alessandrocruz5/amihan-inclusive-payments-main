@@ -53,3 +53,19 @@ Preserve existing RuriBot demo functionality while organizing new code cleanly i
   - Run against at least 20 synthetic borrower test cases covering clean files, missing documents, expired IDs, cross-document name/amount mismatches, and altered documents.
   - At least 18/20 loan files assembled accurately, 100% of altered documents flagged, 0 unsupported claims, and complete audit logs saved per case.
   - Track processing time and missing-item resolution metrics per case for pilot reporting.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

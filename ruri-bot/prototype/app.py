@@ -11,27 +11,37 @@ Modes (shown in the UI):
 Prototype only. No auth, no storage, synthetic data only.
 """
 import base64
+import hashlib
 import io
 import json
+import logging
 import os
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
+from starlette.concurrency import run_in_threadpool
+
+log = logging.getLogger("app")
 
 BASE = Path(__file__).parent
 SAMPLES = BASE / "samples"
-POLICY = yaml.safe_load((BASE / "policy.yaml").read_text())["items"]
+POLICY_BYTES = (BASE / "policy.yaml").read_bytes()
+POLICY = yaml.safe_load(POLICY_BYTES)["items"]
 MODEL = os.environ.get("CASE_MODEL", "claude-haiku-5-5")
 MAX_FILES = 12
-MAX_BYTES = 10 * 1024 * 1024
+# Vercel rejects request bodies above 4.5 MB before the app runs; leave room for multipart overhead.
+MAX_TOTAL_BYTES = 4_000_000
+TOO_BIG = ("Files total more than 4 MB. Photos are shrunk automatically in the page; "
+           "split large PDFs into separate checks.")
+PH_TZ = timezone(timedelta(hours=8))  # fixed offset: PH has no DST, and this needs no tzdata
 MAX_SIDE = 1568  # downscale big phone photos: cheaper, faster on weak connections
 
 DOC_TYPES = [
@@ -52,7 +62,55 @@ Return ONLY a JSON object with these keys:
   "expiry_date": YYYY-MM-DD or null (only if an expiry/validity date is printed).
 Do not guess values you cannot read: use null."""
 
-app = FastAPI(title="RuriBot: agri loan gap list (prototype)")
+POLICY_SHA = hashlib.sha256(POLICY_BYTES).hexdigest()[:12]
+PROMPT_SHA = hashlib.sha256(PROMPT.encode()).hexdigest()[:12]
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    # 'unsafe-inline': static/index.html carries inline <script> and <style>.
+    "Content-Security-Policy": ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                                "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                                "form-action 'self'"),
+}
+
+app = FastAPI(title="RuriBot: agri loan gap list (prototype)",
+              docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.update(SECURITY_HEADERS)
+    return response
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    # Starlette's ServerErrorMiddleware sits outside the http middleware, so set headers here too.
+    log.exception("unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=500, headers=SECURITY_HEADERS,
+                        content={"detail": "Something went wrong on the server. Try again."})
+
+
+def today_ph(now: datetime | None = None) -> date:
+    return (now or datetime.now(timezone.utc)).astimezone(PH_TZ).date()
+
+
+def read_capped(files: list[UploadFile]) -> list[tuple[str, bytes]]:
+    """Read uploads with a running total; 413 once the total passes MAX_TOTAL_BYTES."""
+    if len(files) > MAX_FILES:
+        raise HTTPException(400, f"At most {MAX_FILES} files per upload.")
+    out, total = [], 0
+    for f in files:
+        data = f.file.read(MAX_TOTAL_BYTES - total + 1)
+        total += len(data)
+        if total > MAX_TOTAL_BYTES:
+            raise HTTPException(413, TOO_BIG)
+        out.append((f.filename or "file", data))
+    return out
 
 
 def mode():
@@ -100,7 +158,7 @@ def parse_json(text: str):
 
 def read_live(name: str, data: bytes, media: str):
     import anthropic  # imported lazily so offline mode needs no key
-    client = anthropic.Anthropic()
+    client = anthropic.Anthropic(timeout=25.0, max_retries=1)
     msg = client.messages.create(
         model=MODEL, max_tokens=500,
         messages=[{"role": "user", "content": [to_block(data, media), {"type": "text", "text": PROMPT}]}],
@@ -116,16 +174,34 @@ def read_offline(name: str, data: bytes, media: str):
             "name_on_document": None, "issue_date": None, "expiry_date": None}
 
 
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _iso_date(v):
+    if not isinstance(v, str) or not ISO_DATE.match(v):
+        return None
+    try:
+        date.fromisoformat(v)
+    except ValueError:
+        return None
+    return v
+
+
 def clean(x):
-    """Coerce model output into the shape the rules expect."""
+    """Coerce model output strictly into the shape the rules expect. Anything malformed becomes
+    None/False/"other", so one bad reply can't crash the rules for the whole check."""
+    if not isinstance(x, dict):
+        x = {}
     t = x.get("doc_type")
+    name = x.get("name_on_document")
+    name = name.strip() if isinstance(name, str) else ""
     return {
-        "doc_type": t if t in DOC_TYPES else "other",
-        "legible": bool(x.get("legible")),
-        "legibility_note": str(x.get("legibility_note") or ""),
-        "name_on_document": x.get("name_on_document") or None,
-        "issue_date": x.get("issue_date") or None,
-        "expiry_date": x.get("expiry_date") or None,
+        "doc_type": t if isinstance(t, str) and t in DOC_TYPES else "other",
+        "legible": x.get("legible") is True,
+        "legibility_note": str(x.get("legibility_note") or "")[:200],
+        "name_on_document": name or None,
+        "issue_date": _iso_date(x.get("issue_date")),
+        "expiry_date": _iso_date(x.get("expiry_date")),
     }
 
 
@@ -137,6 +213,7 @@ def read_one(name: str, data: bytes):
         raw = read_live(name, data, media) if mode() == "live" else read_offline(name, data, media)
         return clean(raw)
     except Exception as e:  # one bad file must not sink the whole check
+        log.warning("read failed: %s", type(e).__name__)  # never log content, names or keys
         return {**clean({}), "legibility_note": f"could not read file ({type(e).__name__})"}
 
 
@@ -230,7 +307,13 @@ def index():
 @app.get("/status")
 def status():
     return {"mode": mode(), "model": MODEL if mode() == "live" else None,
-            "samples": sorted(p.name for p in SAMPLES.glob("*.png"))}
+            "samples": sorted(p.name for p in SAMPLES.glob("*.png")),
+            "policy_sha": POLICY_SHA, "prompt_sha": PROMPT_SHA}
+
+
+def read_all(blobs: list[tuple[str, bytes]]) -> list[dict]:
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return list(pool.map(lambda b: read_one(*b), blobs))
 
 
 @app.post("/check")
@@ -249,16 +332,11 @@ async def check(applicant: str = Form(""), use_samples: str = Form(""),
     else:
         if len(files) > MAX_FILES:
             raise HTTPException(400, f"At most {MAX_FILES} files per check.")
-        for f in files:
-            data = await f.read()
-            if len(data) > MAX_BYTES:
-                raise HTTPException(400, f"{f.filename} is larger than {MAX_BYTES // 1024 // 1024} MB.")
-            blobs.append((Path(f.filename or "file").name, data))
+        blobs = [(Path(n).name, d) for n, d in await run_in_threadpool(read_capped, files)]
     if not blobs:
         raise HTTPException(400, "Add at least one document.")
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        results = list(pool.map(lambda b: read_one(*b), blobs))
+    results = await run_in_threadpool(read_all, blobs)
     docs = {}
     for (name, _), r in zip(blobs, results):
         key, n = name, 2
@@ -266,10 +344,11 @@ async def check(applicant: str = Form(""), use_samples: str = Form(""),
             key, n = f"{name} ({n})", n + 1
         docs[key] = r
 
-    items, unrecognised = evaluate(applicant, docs, date.today())
+    items, unrecognised = evaluate(applicant, docs, today_ph())
     counts = {s: sum(1 for i in items if i["status"] == s) for s in ("present", "problem", "missing")}
     return {"applicant": applicant, "mode": mode(), "items": items, "unrecognised": unrecognised,
-            "counts": counts, "documents": docs, "text": gap_text(applicant, items, unrecognised)}
+            "counts": counts, "documents": docs, "text": gap_text(applicant, items, unrecognised),
+            "policy_sha": POLICY_SHA, "prompt_sha": PROMPT_SHA}
 
 
 # ---------- HTTP v2: loan file assembly (lookup -> process -> solution) ----------
@@ -446,15 +525,10 @@ def v2_followup(case_id: str, language: str = Form(""), use_samples: str = Form(
         else:
             if not files:
                 raise HTTPException(400, "Add at least one document, or set use_samples=1.")
-            if len(files) > MAX_FILES:
-                raise HTTPException(400, f"At most {MAX_FILES} files per visit.")
             new_files, index = [], _sample_index()
-            for i, f in enumerate(files, start=1):
-                data = f.file.read(MAX_BYTES + 1)
-                if len(data) > MAX_BYTES:
-                    raise HTTPException(400, f"{f.filename} is larger than {MAX_BYTES // 1024 // 1024} MB.")
-                stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(f.filename or "file").stem)[:60] or "file"
-                dest = Path(tmp) / f"visit2_{i:02d}_{stem}{Path(f.filename or '').suffix[:8] or '.bin'}"
+            for i, (fname, data) in enumerate(read_capped(files), start=1):
+                stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(fname).stem)[:60] or "file"
+                dest = Path(tmp) / f"visit2_{i:02d}_{stem}{Path(fname).suffix[:8] or '.bin'}"
                 dest.write_bytes(data)
                 side = index.get(hashlib.sha256(data).hexdigest())
                 if side and reader == "offline":
@@ -597,18 +671,14 @@ def engine_documents(case_id: str, use_samples: str = Form(""), files: list[Uplo
         return _engine_view(_engine_call(eng.submit_documents, case_id, [str(SAMPLES_20 / f) for f in fu["files"]]))
     if not files:
         raise HTTPException(400, "Add at least one document, or set use_samples=1.")
-    if len(files) > MAX_FILES:
-        raise HTTPException(400, f"At most {MAX_FILES} files per visit.")
+    blobs = read_capped(files)
     with tempfile.TemporaryDirectory(prefix="ruribot_upload_") as tmp:
         paths, names = [], []
-        for i, f in enumerate(files, start=1):
-            data = f.file.read(MAX_BYTES + 1)
-            if len(data) > MAX_BYTES:
-                raise HTTPException(400, f"{f.filename} is larger than {MAX_BYTES // 1024 // 1024} MB.")
+        for i, (fname, data) in enumerate(blobs, start=1):
             p = Path(tmp) / f"upload_{i:02d}"
             p.write_bytes(data)
             paths.append(str(p))
-            names.append(Path(f.filename or "file").name)
+            names.append(Path(fname).name)
         return _engine_view(_engine_call(eng.submit_documents, case_id, paths, upload_names=names))
 
 

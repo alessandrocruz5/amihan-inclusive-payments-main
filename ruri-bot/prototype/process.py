@@ -37,6 +37,7 @@ from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
 
 import caps
 import lookup
+import masking
 import model_usage
 from app import DOC_TYPES, MODEL, names_match, norm_tokens, sniff, to_block
 from lookup import PH_TZ, Timeline
@@ -108,7 +109,8 @@ def unavailable_document(name: str, doc_type: str = "other") -> "ExtractedDocume
 
 
 def _text(v) -> Optional[str]:
-    return v.strip() if isinstance(v, str) and v.strip() else None
+    # Hard rule 9: an ID or account number a reader copies into any text field keeps only its last 4 digits
+    return masking.mask_numbers(v.strip()) if isinstance(v, str) and v.strip() else None
 
 
 def _iso(v) -> Optional[str]:
@@ -141,8 +143,8 @@ def coerce(raw: Any) -> Extraction:
         birth_date=_iso(raw.get("birth_date")),
         farm_location=_text(raw.get("farm_location")),
         amounts=Amounts(**{k: _num(amounts.get(k)) for k in Amounts.model_fields}),
-        tamper_indicators=[s.strip() for s in tamper if isinstance(s, str) and s.strip()],
-        instruction_like_text=[s.strip() for s in instr if isinstance(s, str) and s.strip()],
+        tamper_indicators=[_text(s) for s in tamper if _text(s)],
+        instruction_like_text=[_text(s) for s in instr if _text(s)],
     )
 
 

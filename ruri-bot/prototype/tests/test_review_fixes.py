@@ -18,17 +18,14 @@ import pytest
 
 import app
 import case_store
-from test_caps import ACK, FRESH, PW, _events, _open, _upload, calls, counter, https_client, live  # noqa: F401
+from conftest import officer_env, vercel_officer  # noqa: F401
+from test_caps import ACK, FRESH, _events, _open, _upload, calls, counter, https_client, live  # noqa: F401
 
 HEX12 = re.compile(r"^[0-9a-f]{12}$")
 
 
 def _vercel(monkeypatch, client, salt=True):
-    monkeypatch.setenv("VERCEL_ENV", "production")
-    monkeypatch.setenv("DEMO_PASSWORD", PW)
-    if salt:
-        monkeypatch.setenv("IP_HASH_SALT", "test-salt-not-secret")
-    assert client.post("/login", data={"password": PW}, follow_redirects=False).status_code == 303
+    return vercel_officer(monkeypatch, client, salt=salt)
 
 
 # ---------- A: on Vercel, no database means no Case store ----------
@@ -37,11 +34,11 @@ def test_on_vercel_without_a_database_engine_routes_fail_closed(https_client, mo
     monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
     monkeypatch.setenv("DEMO_OFFLINE", "1")
     monkeypatch.delattr(app._engine, "inst", raising=False)
-    _vercel(monkeypatch, https_client)
+    assert _vercel(monkeypatch, https_client).status_code == 503  # no account store: no officer sign in
     r = https_client.post("/v2/engine/cases", json={"sample_case": "C01"})
     assert r.status_code == 503 and "database" in r.json()["detail"].lower()
-    assert https_client.get("/v2/engine/cases").status_code == 503
-    assert https_client.get("/v2/metrics").status_code == 503
+    assert https_client.get("/v2/engine/cases").status_code == 401  # officer routes need a session
+    assert https_client.get("/v2/metrics").status_code == 401
     assert not [p for p in tmp_path.iterdir() if p.is_dir()]  # nothing written to files
     monkeypatch.delattr(app._engine, "inst", raising=False)
 
@@ -226,11 +223,12 @@ def test_uploaded_bytes_are_not_kept_after_the_request(client, offline, monkeypa
 
 # ---------- J: the sign-in page uses the shared stylesheet ----------
 
-def test_sign_in_page_uses_the_shared_stylesheet_and_only_it_is_open(client, monkeypatch):
-    monkeypatch.setenv("DEMO_PASSWORD", PW)
+def test_sign_in_page_uses_the_shared_stylesheet_and_only_it_is_open(client, monkeypatch, tmp_path):
+    officer_env(monkeypatch, tmp_path)
     page = client.get("/login").text
     assert '<link rel="stylesheet" href="/static/ruri.css">' in page and "--paper:" not in page
     css = client.get("/static/ruri.css")
     assert css.status_code == 200 and "--paper" in css.text
-    assert client.get("/static/ruri.js").status_code == 401
-    assert client.post("/static/ruri.css").status_code == 401
+    assert client.get("/static/ruri.js").status_code == 200  # shared by the borrower view too
+    assert client.get("/static/officer.html", follow_redirects=False).status_code == 303  # officer only
+    assert client.post("/static/ruri.css").status_code == 405

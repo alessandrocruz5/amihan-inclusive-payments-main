@@ -10,7 +10,6 @@ import case_store
 def vercel(monkeypatch, tmp_path):
     monkeypatch.setenv("VERCEL_ENV", "preview")
     monkeypatch.setenv("DEMO_OFFLINE", "1")
-    monkeypatch.setenv("DEMO_PASSWORD", "pw")
     monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
     return tmp_path
 
@@ -49,9 +48,10 @@ def test_app_seeds_synthetic_cases_once(vercel, monkeypatch):
     import app as app_mod
     monkeypatch.delattr(app_mod._engine, "inst", raising=False)
     c = TestClient(app_mod.app, base_url="https://testserver")
-    assert c.post("/login", data={"password": "pw"}, follow_redirects=False).status_code in (302, 303)
     assert c.get("/status").json()["case_store"] == "temporary"
-    cases = c.get("/v2/engine/cases").json()["cases"]
+    # the officer list needs an officer account, which this temporary store cannot hold (ADR 0003),
+    # so the seeded Cases are read from the engine directly
+    cases = app_mod._engine()[0].list_cases()
     assert sorted(x["sample_case"] for x in cases) == sorted(s for s, _ in app_mod.DEMO_SEED)
     eng, _ = app_mod._engine()
     for x in cases:
@@ -63,5 +63,5 @@ def test_app_seeds_synthetic_cases_once(vercel, monkeypatch):
     # a second engine on the same folder does not seed again
     monkeypatch.delattr(app_mod._engine, "inst")
     app_mod._engine()
-    assert len(c.get("/v2/engine/cases").json()["cases"]) == len(cases)
+    assert len(app_mod._engine()[0].list_cases()) == len(cases)
     monkeypatch.delattr(app_mod._engine, "inst")

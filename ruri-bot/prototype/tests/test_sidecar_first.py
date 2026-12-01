@@ -113,3 +113,13 @@ def test_uploaded_copy_of_sample_with_key_reads_sidecar(client, store, live_read
     assert live_reads == []
     sources = _extraction_sources(client, cid)
     assert {s for f, s in sources.items() if "sample_copy" in f} == {"offline-sidecar"}
+
+
+@pytest.fixture
+def client(client, monkeypatch, tmp_path):
+    """These tests read officer-only routes (timeline, metrics), so their client is signed in as
+    the test officer (ADR 0003). The base `client` fixture stays unsigned."""
+    from conftest import officer_env, sign_in_officer
+    officer_env(monkeypatch, tmp_path)
+    assert sign_in_officer(client).status_code == 303
+    return client

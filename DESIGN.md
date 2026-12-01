@@ -101,6 +101,8 @@ components:
 
 ## Colors
 ### Primary
+> **2026-12-02:** the accent is now a light green, to sit beside the Higala platform: Accent `#3ccf8e` (fills, focus rings, buttons with dark text `#0c2a1e`), Accent Ink `#11764f` (links and text), Accent Wash `#e8f8f1`, and a header band from `#11764f` to `#1e8f62`. Signal Red below is kept only for errors and for missing, incomplete and declined states. Tokens: `--accent*` in `static/ruri.css`.
+
 - **Signal Red** (#c8102e): the one accent. Used for the sticky header band, section numbers (`01`, `02`), `<em>` emphasis in headlines, stamps, icons in action bars, link hover, focus rings and text selection. Never used for large body surfaces besides the header band.
 - **Signal Red Ink** (#a50d25): pressed or darker red text on light grounds.
 - **Signal Red Wash** (#fbe9ec): faint tint for highlighted rows and callouts.

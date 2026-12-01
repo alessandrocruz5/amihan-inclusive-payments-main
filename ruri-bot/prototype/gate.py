@@ -1,58 +1,97 @@
-"""Shared-password gate for the live demo (ADR 0002).
+"""Loan officer sign-in (ADR 0003, which replaces the shared password of ADR 0002).
 
-The password lives in the DEMO_PASSWORD environment secret. Signing in exchanges it for a
-signed, HTTP-only, same-site session cookie that lasts one working day. The signing key is
-derived from the password, so rotating the secret invalidates every existing session.
+Officer screens and officer-only routes need a signed-in officer account (officers.py). The
+simulated Borrower view and the borrower's own routes stay open: they hold only synthetic data.
 
-Locally, with no password and no VERCEL_ENV, the gate is off and the app behaves as before.
-On Vercel a missing password fails closed: gated routes stay shut and no password works.
+Session: a signed, HTTP-only, same-site cookie valid for one working day. The token carries the
+username and expiry, signed with SESSION_SECRET. Every request re-checks that the account still
+exists and is not disabled, so disabling an officer ends their session at once.
+
+SESSION_SECRET: a random 32+ byte secret set in the environment. On Vercel it is required: without
+it, officer routes fail closed. Locally, a random one is made per process (sessions end on restart).
+Rotating SESSION_SECRET signs every officer out.
 """
+import base64
 import hashlib
 import hmac
 import os
+import re
+import secrets
 import time
 
 from fastapi import APIRouter, Form
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-COOKIE = "ruri_session"
+import officers
+
+COOKIE = "ruri_officer"
 SESSION_SECONDS = 10 * 3600  # one working day
-OPEN_PATHS = {"/login", "/healthz"}
-OPEN_GET_PATHS = {"/static/ruri.css"}  # the sign-in page's stylesheet: no data, nothing else under /static
-PAGE_PATHS = {"/", "/borrower"}  # the officer screen and the simulated Borrower view
+OPEN_PATHS = {"/login", "/healthz", "/logout", "/borrower", "/status"}
+# Static files a borrower or the sign-in page needs. Any other static file is officer-only.
+OPEN_STATIC = {"/static/ruri.css", "/static/ruri.js", "/static/borrower.html"}
+OFFICER_PAGES = {"/", "/static/officer.html"}
+# Officer-only API: the queue, all-Case metrics and policy routes, and per-Case officer actions.
+# A Case's own read and the borrower's create, upload and reply routes stay open.
+OFFICER_CASE_RE = re.compile(r"/v2/engine/cases/[^/]+/(officer-view|officer-decision|metrics|events|policy-search)")
 
 router = APIRouter()
+_LOCAL_SECRET = secrets.token_urlsafe(32)  # used only off Vercel, when SESSION_SECRET is not set
 
 
-def password() -> str:
-    return os.environ.get("DEMO_PASSWORD", "")
+def needs_officer(method: str, path: str) -> bool:
+    if path in OFFICER_PAGES or path == "/v2/queue" or path.startswith(("/v2/metrics", "/v2/policy/")):
+        return True
+    if method == "GET" and path == "/v2/engine/cases":
+        return True
+    if OFFICER_CASE_RE.fullmatch(path):
+        return True
+    return path.startswith("/static/") and path not in OPEN_STATIC
 
 
-def enabled() -> bool:
-    return bool(password() or os.environ.get("VERCEL_ENV"))
+def _session_key() -> bytes | None:
+    secret = os.environ.get("SESSION_SECRET", "")
+    if secret:
+        return hashlib.sha256(b"ruri-officer-session-v1\0" + secret.encode()).digest()
+    if os.environ.get("VERCEL_ENV"):
+        return None  # fail closed: no session can be made or checked without the secret
+    return hashlib.sha256(b"ruri-officer-session-v1\0" + _LOCAL_SECRET.encode()).digest()
 
 
-def _sign(expires: int, pw: str) -> str:
-    key = hashlib.sha256(b"ruri-session-v1\0" + pw.encode()).digest()
-    return hmac.new(key, str(expires).encode(), hashlib.sha256).hexdigest()
+def _sign(key: bytes, payload: str) -> str:
+    return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
 
 
-def make_token(now: float | None = None) -> str:
+def make_token(username: str, now: float | None = None) -> str | None:
+    key = _session_key()
+    if key is None:
+        return None
     expires = int(now if now is not None else time.time()) + SESSION_SECONDS
-    return f"{expires}.{_sign(expires, password())}"
+    payload = f"{username}|{expires}"
+    return base64.urlsafe_b64encode(payload.encode()).decode() + "." + _sign(key, payload)
 
 
-def valid_token(token: str | None, now: float | None = None) -> bool:
-    pw = password()
-    if not pw or not token or "." not in token:
-        return False
-    expires, _, sig = token.partition(".")
-    if not expires.isdigit():
-        return False
+def officer_for_token(token: str | None, now: float | None = None) -> str | None:
+    """The signed-in officer's username, or None when the session is missing, forged, expired,
+    or the account is gone or disabled."""
+    key = _session_key()
+    if key is None or not token or "." not in token:
+        return None
+    encoded, _, sig = token.rpartition(".")
+    try:
+        payload = base64.urlsafe_b64decode(encoded.encode()).decode()
+    except (ValueError, UnicodeDecodeError):
+        return None
+    username, _, expires = payload.rpartition("|")
+    if not username or not expires.isdigit() or not hmac.compare_digest(sig, _sign(key, payload)):
+        return None
     if int(expires) <= (now if now is not None else time.time()):
-        return False
-    return hmac.compare_digest(sig, _sign(int(expires), pw))
+        return None
+    store = officers.from_env()
+    account = store.get(username) if store else None
+    if account is None or account.disabled:
+        return None
+    return username
 
 
 def _secure(request: Request) -> bool:
@@ -60,14 +99,15 @@ def _secure(request: Request) -> bool:
             or request.headers.get("x-forwarded-proto") == "https")
 
 
-WRONG = "That password is not right. Check it with the demo team and try again."
+WRONG = "The username or password is not right. Check with the demo team and try again."
+UNAVAILABLE = "Officer sign-in is not set up on this server (no account store or SESSION_SECRET)."
 
 # Styled by the shared stylesheet (DESIGN.md), the one static file open before sign-in. Only
 # what is particular to this page is inline.
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · RuriBot demo</title>
+<title>Sign in · RuriBot officer</title>
 <link rel="stylesheet" href="/static/ruri.css">
 <style>
 main.signin{max-width:26rem;margin-top:8vh}
@@ -77,12 +117,14 @@ main.signin .err{border:1px solid var(--red-ink);border-radius:var(--r-sm);backg
 </style></head><body>
 <header class="band"><div class="in"><span class="mark">RuriBot</span></div></header>
 <main class="signin">
-<h1>Sign in to the demo</h1>
-<p class="lede">Synthetic data only. Enter the shared demo password from the demo team.</p>
+<h1>Loan officer sign in</h1>
+<p class="lede">Synthetic data only. Sign in with your officer account. The Borrower view needs no sign in.</p>
 {message}
 <form method="post" action="/login">
+<label for="username">Username</label>
+<input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
 <label for="password">Password</label>
-<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+<input id="password" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">Sign in</button>
 </form></main></body></html>"""
 
@@ -90,14 +132,6 @@ main.signin .err{border:1px solid var(--red-ink);border-radius:var(--r-sm);backg
 def page(message: str = "", status: int = 200) -> HTMLResponse:
     msg = f'<p class="err" role="alert">{message}</p>' if message else ""
     return HTMLResponse(PAGE.replace("{message}", msg), status_code=status)
-
-
-def password_ok(given: str) -> bool:
-    pw = password()
-    # Compare digests so the comparison is constant-time regardless of length.
-    same = hmac.compare_digest(hashlib.sha256(given.encode()).digest(),
-                               hashlib.sha256(pw.encode()).digest())
-    return bool(pw) and same
 
 
 @router.get("/healthz")
@@ -111,23 +145,34 @@ def login_page():
 
 
 @router.post("/login")
-def login(request: Request, password_: str = Form("", alias="password")):
-    if not password_ok(password_):
+def login(request: Request, username: str = Form(""), password: str = Form("")):
+    store = officers.from_env()
+    if store is None or _session_key() is None:
+        return page(UNAVAILABLE, status=503)
+    account = store.get(username.strip().lower())
+    ok = officers.verify_password(password, account.password_hash if account else None)
+    if not ok or account is None or account.disabled:
         return page(WRONG, status=401)
     resp = RedirectResponse("/", status_code=303)
-    resp.set_cookie(COOKIE, make_token(), max_age=SESSION_SECONDS, path="/",
+    resp.set_cookie(COOKIE, make_token(account.username), max_age=SESSION_SECONDS, path="/",
                     httponly=True, samesite="lax", secure=_secure(request))
     return resp
 
 
+@router.post("/logout")
+def logout():
+    resp = RedirectResponse("/login", status_code=303)
+    resp.delete_cookie(COOKIE, path="/")
+    return resp
+
+
 async def middleware(request: Request, call_next):
-    if not enabled() or request.url.path in OPEN_PATHS or (
-            request.method in ("GET", "HEAD") and request.url.path in OPEN_GET_PATHS):
+    if request.url.path in OPEN_PATHS or not needs_officer(request.method, request.url.path):
         return await call_next(request)
-    if valid_token(request.cookies.get(COOKIE)):
+    if officer_for_token(request.cookies.get(COOKIE)):
         return await call_next(request)
     wants_page = request.method == "GET" and (
-        request.url.path in PAGE_PATHS or "text/html" in request.headers.get("accept", ""))
+        request.url.path in OFFICER_PAGES or "text/html" in request.headers.get("accept", ""))
     if wants_page:
         return RedirectResponse("/login", status_code=303)
-    return JSONResponse(status_code=401, content={"detail": "Sign in to use the demo."})
+    return JSONResponse(status_code=401, content={"detail": "Sign in as a loan officer to use this."})

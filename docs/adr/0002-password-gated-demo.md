@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0003-officer-accounts
 ---
 # The live demo is password-gated, not public
 

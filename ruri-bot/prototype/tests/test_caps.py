@@ -237,11 +237,8 @@ def https_client():
 
 
 def _vercel(monkeypatch, client, salt=True):
-    monkeypatch.setenv("VERCEL_ENV", "production")
-    monkeypatch.setenv("DEMO_PASSWORD", PW)
-    if salt:
-        monkeypatch.setenv("IP_HASH_SALT", "test-salt-not-secret")
-    r = client.post("/login", data={"password": PW}, follow_redirects=False)
+    from conftest import vercel_officer
+    r = vercel_officer(monkeypatch, client, salt=salt)
     assert r.status_code == 303
 
 

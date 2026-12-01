@@ -97,7 +97,7 @@ A password-gated live URL where a Loan officer opens a synthetic Case, watches t
 - **Product surface (confirmed):** the stateful Case engine is the product. The stateless six-document gap-list endpoint stays as the regression baseline and is not what is demoed. Caps, audit and storage are designed around Cases, not the old one-shot check.
 - **Officer decision (confirmed):** exactly Approved, Declined, More info requested. No escalate state; committee escalation happens outside the tool.
 - **Agent loop (confirmed):** deterministic. Policy and case data choose each next step; the model only reads documents, interprets borrower replies and rewrites borrower messages. Recorded in ADR 0001.
-- **Access (confirmed: gated):** password-gated live URL replaces the hardening plan's public-no-login decision (D2). Recorded in ADR 0002.
+- **Access (confirmed: gated):** password-gated live URL replaces the hardening plan's public-no-login decision (D2). Recorded in ADR 0002. **Superseded 2026-12-02 by ADR 0003:** officers sign in with their own accounts; the simulated Borrower view is open.
 - **Gate mechanism:** a shared password checked by the app itself: configured as an environment secret, exchanged on a small sign-in page for a signed, HTTP-only, same-site session cookie valid for one working day. All routes except the sign-in page and a minimal health check require it. Rotating the secret invalidates sessions. Works on Vercel Hobby; moving to a paid pilot means Vercel Pro (Hobby is non-commercial).
 - **Case store:** the Case engine's persistence moves behind a store interface with two implementations: the existing per-case file store (local default, used by the check scripts) and a Postgres store on Neon (used whenever a database URL is configured, and always on Vercel). The interface covers: create a case, append an event given the expected previous hash, read all events for a case, read the chain head, list cases. The Postgres store keeps the hash chain: each event row stores sequence number, previous hash and its own hash; appends run in one transaction that locks the case's head, so concurrent appends cannot fork the chain. This supersedes the hardening plan's v1-only `checks` table.
 - **Schema:** a `cases` table (case id, sample case, applicant, borrower id, application id, language, reader, message mode, policy hash, prompt hash, created at), an append-only `case_events` table (case id, seq, at, visit, actor, kind, source, payload JSON, citations JSON, prev hash, hash; unique on case id + seq), a `usage` table for cap counting (client hash, document count, at), and a `schema_migrations` table. No document bytes are stored; uploads live only in a temporary directory for the request.
@@ -125,7 +125,8 @@ A password-gated live URL where a Loan officer opens a synthetic Case, watches t
 - Storing document images or PDFs at rest.
 - Native Ilocano and Hiligaynon message templates (they fall back to Tagalog, marked for review).
 - Model-chosen tool calls in the Agent loop.
-- Per-user accounts and roles; a custom domain; offline field capture; resumable uploads.
+- Roles beyond `officer`, and borrower accounts; a custom domain; offline field capture; resumable uploads.
+  (Officer accounts were brought into scope on 2026-12-02: ADR 0003.)
 
 ## Further Notes
 

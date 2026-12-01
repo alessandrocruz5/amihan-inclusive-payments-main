@@ -105,3 +105,13 @@ def test_a_return_visit_on_a_new_instance_takes_a_handful_of_statements(client, 
     body = client.get(f"/v2/engine/cases/{cid}/events").json()
     assert body["total"] - before > 15 and body["verified"] is True
     assert counts["statements"] <= ROUND_TRIP_BUDGET, f"{counts['statements']} statements for {body['total'] - before} events"
+
+
+@pytest.fixture
+def client(client, monkeypatch, tmp_path):
+    """These tests read officer-only routes (timeline, metrics), so their client is signed in as
+    the test officer (ADR 0003). The base `client` fixture stays unsigned."""
+    from conftest import officer_env, sign_in_officer
+    officer_env(monkeypatch, tmp_path)
+    assert sign_in_officer(client).status_code == 303
+    return client

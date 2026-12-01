@@ -165,3 +165,13 @@ def test_sidecar_only_case_costs_nothing(client, store, offline):
     m = client.get(f"/v2/engine/cases/{cid}/metrics").json()
     assert (m["model_calls"], m["cost_usd"]) == (0, 0)
     assert float(_csv_row(client, cid)["cost_usd"]) == 0
+
+
+@pytest.fixture
+def client(client, monkeypatch, tmp_path):
+    """These tests read officer-only routes (timeline, metrics), so their client is signed in as
+    the test officer (ADR 0003). The base `client` fixture stays unsigned."""
+    from conftest import officer_env, sign_in_officer
+    officer_env(monkeypatch, tmp_path)
+    assert sign_in_officer(client).status_code == 303
+    return client

@@ -5,14 +5,15 @@ gate, and that the Borrower view never carries officer-only controls.
 """
 import pytest
 
-PW = "correct horse battery staple"
+from conftest import officer_env, sign_in_officer
+
 SIGN_IN_ON_401 = "location.assign('/login')"
 
 
 @pytest.fixture
-def gated(monkeypatch):
-    monkeypatch.setenv("DEMO_PASSWORD", PW)
+def gated(monkeypatch, tmp_path):
     monkeypatch.setenv("DEMO_OFFLINE", "1")
+    officer_env(monkeypatch, tmp_path)
 
 
 def test_borrower_view_is_its_own_labelled_page(client):
@@ -34,7 +35,8 @@ def test_borrower_view_has_no_officer_only_content(client, officer_only):
     assert officer_only.lower() not in page.lower()
 
 
-def test_officer_screen_holds_queue_review_timeline_decision_and_metrics(client):
+def test_officer_screen_holds_queue_review_timeline_decision_and_metrics(gated, client):
+    sign_in_officer(client)
     r = client.get("/")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
     for marker in ('id="queue"', 'id="sessions"', 'id="lf"', 'id="actCard"', "/officer-decision", 'id="polCard"',
@@ -44,22 +46,29 @@ def test_officer_screen_holds_queue_review_timeline_decision_and_metrics(client)
     assert SIGN_IN_ON_401 in r.text
 
 
-@pytest.mark.parametrize("path", ["/", "/borrower", "/borrower?case=C12-abc"])
-def test_both_screens_need_sign_in(gated, client, path):
+@pytest.mark.parametrize("path", ["/", "/static/officer.html"])
+def test_officer_screen_needs_an_officer_sign_in(gated, client, path):
     r = client.get(path, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login"
 
 
+@pytest.mark.parametrize("path", ["/borrower", "/borrower?case=C12-abc"])
+def test_borrower_view_needs_no_sign_in(gated, client, path):
+    r = client.get(path, follow_redirects=False)
+    assert r.status_code == 200 and "Borrower view (simulated)" in r.text
+
+
 @pytest.mark.parametrize("path", ["/", "/borrower"])
 def test_both_screens_served_after_sign_in_with_security_headers(gated, client, path):
-    client.post("/login", data={"password": PW}, follow_redirects=False)
+    sign_in_officer(client)
     r = client.get(path, follow_redirects=False)
     assert r.status_code == 200 and "<html" in r.text
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
 
 
 @pytest.mark.parametrize("path, box", [("/", 'id="v1Ack"'), ("/borrower", 'id="visitAck"')])
-def test_both_upload_places_show_the_data_notice_and_the_acknowledgement(client, path, box):
+def test_both_upload_places_show_the_data_notice_and_the_acknowledgement(gated, client, path, box):
+    sign_in_officer(client)
     page = client.get(path).text
     assert "Anthropic's Claude API" in page and "does not store them" in page
     assert box in page and 'type="checkbox"' in page

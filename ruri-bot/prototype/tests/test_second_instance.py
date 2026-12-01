@@ -107,3 +107,13 @@ def test_missing_extraction_without_bytes_asks_for_re_upload(client, new_instanc
     assert row["status"] == "problem" and "upload it again" in row["reason"]
     assert after["status"] == "incomplete"  # a borrower-resolvable need, not a crash
     assert live_reads == ["image/png"]
+
+
+@pytest.fixture
+def client(client, monkeypatch, tmp_path):
+    """These tests read officer-only routes (timeline, metrics), so their client is signed in as
+    the test officer (ADR 0003). The base `client` fixture stays unsigned."""
+    from conftest import officer_env, sign_in_officer
+    officer_env(monkeypatch, tmp_path)
+    assert sign_in_officer(client).status_code == 303
+    return client

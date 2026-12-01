@@ -12,10 +12,43 @@ from fastapi.testclient import TestClient  # noqa: E402
 @pytest.fixture(autouse=True)
 def _no_real_services(monkeypatch):
     for k in ("ANTHROPIC_API_KEY", "DEMO_OFFLINE", "VERCEL_ENV", "DATABASE_URL", "IP_HASH_SALT",
-              "DEMO_PASSWORD", "LIVE_CAP_DAILY", "LIVE_CAP_HOURLY_PER_CLIENT"):
+              "DEMO_PASSWORD", "LIVE_CAP_DAILY", "LIVE_CAP_HOURLY_PER_CLIENT",
+              "SESSION_SECRET", "OFFICERS_FILE", "OFFICER_PASSWORD"):
         monkeypatch.delenv(k, raising=False)
     import caps
     caps.reset_memory()  # each test starts with an empty in-process usage counter
+
+
+OFFICER_USER = "test.officer"
+OFFICER_PW = "correct horse battery staple"
+SESSION_SECRET_TEST = "test-session-secret-0123456789abcdef0123456789"
+
+
+def officer_env(monkeypatch, tmp_path):
+    """A session secret and one officer account in a file store (no database)."""
+    import officers
+    monkeypatch.setenv("SESSION_SECRET", SESSION_SECRET_TEST)
+    path = tmp_path / "officers.json"
+    monkeypatch.setenv("OFFICERS_FILE", str(path))
+    officers.FileOfficerStore(path).add(OFFICER_USER, officers.hash_password(OFFICER_PW))
+
+
+def sign_in_officer(client, username=OFFICER_USER, password=OFFICER_PW):
+    return client.post("/login", data={"username": username, "password": password}, follow_redirects=False)
+
+
+def vercel_officer(monkeypatch, client, salt=True):
+    """Sets up a Vercel-style run and signs in as the test officer. The officer is added to the
+    account store active right now (Postgres when DATABASE_URL is set; none without a database)."""
+    import officers
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    monkeypatch.setenv("SESSION_SECRET", SESSION_SECRET_TEST)
+    if salt:
+        monkeypatch.setenv("IP_HASH_SALT", "test-salt-not-secret")
+    store = officers.from_env()
+    if store is not None:
+        store.add(OFFICER_USER, officers.hash_password(OFFICER_PW))
+    return sign_in_officer(client)
 
 
 @pytest.fixture

@@ -19,7 +19,7 @@ def test_b1_one_chat_with_the_summary_pinned_and_no_separate_cards(client):
     for marker in ('id="statusCard"', 'class="summary status"', 'id="sumToggle"', 'aria-controls="sumList"',
                    'id="checklist"', 'id="chat"', 'id="replyBox"'):
         assert marker in page, marker
-    case_box = page[page.index('id="caseBox"'):page.index('<details class="presenter">')]
+    case_box = page[page.index('id="caseBox"'):page.index('<details class="presenter"')]
     assert case_box.count('<section class="card') == 1  # the chat is the only card; the old papers and photo cards are gone
 
 
@@ -52,3 +52,27 @@ def test_b10_supervised_autonomy_parts_stay_on_the_chat_page(client):
     page = _page(client)
     for marker in ('id="stopMessages"', 'data-t="hoursNote"', "phoneNote(", "follow_ups"):
         assert marker in page, marker
+
+
+def test_the_chat_opens_with_one_tap_to_apply_and_the_borrower_picker_is_for_the_presenter(client):
+    page = _page(client)
+    start = page[page.index('id="empty"'):page.index('id="caseBox"')]
+    assert 'id="startApply"' in start and 'id="startChat"' in start and 'id="applyText"' in start
+    for gone in ('id="applyLangs"', 'data-t="step1"', 'id="applyWho"'):   # no form, no list of borrowers
+        assert gone not in start, gone
+    presenter = page[page.index('<details class="presenter"'):]
+    assert 'id="applyWho"' in presenter and "Synthetic borrowers only" in presenter
+    for words in ("startApplyBtn: 'I want to apply for a farm loan'", "startApplyBtn: 'Gusto kong mag-apply ng pautang pansakahan'",
+                  "startApplyBtn: 'Gusto ko mo-apply og pautang sa uma'"):
+        assert words in page, words
+
+
+def test_starting_with_the_tap_logs_the_borrowers_words_as_written(client, monkeypatch, tmp_path):
+    import app
+    monkeypatch.setenv("DEMO_OFFLINE", "1")
+    monkeypatch.setenv("CASE_STORE_DIR", str(tmp_path))
+    monkeypatch.delattr(app._engine, "inst", raising=False)
+    words = "Magandang araw po. Gusto ko pong mag-apply ng pautang pansakahan."
+    r = client.post("/v2/engine/cases", json={"sample_case": "C07", "application_text": words, "channel": "chat"})
+    assert r.status_code == 201 and r.json()["application"]["text"] == words
+    monkeypatch.delattr(app._engine, "inst", raising=False)

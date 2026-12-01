@@ -59,6 +59,11 @@ DEFINITIONS = {
     "output_tokens": "Output tokens over those calls.",
     "cost_usd": "Estimated model cost in USD: each call's tokens at the per-model prices in model_usage.py "
                 "(an estimate, not an invoice). Zero for a case read only from sidecars.",
+    "follow_ups_sent_on_their_own": "Borrower follow-ups the agent sent without an officer (supervised mode, every check passed). v1 sends to a test outbox.",
+    "follow_ups_sent_by_an_officer": "Held follow-ups an officer then sent.",
+    "follow_ups_held": "Follow-ups held for an officer at least once (then sent, cancelled or still waiting).",
+    "follow_ups_marked_wrong": "Follow-ups the agent sent on its own that an officer, checking the daily sample, marked wrong.",
+    "seconds_visit_to_first_follow_up": "Seconds from the first documents -> the first follow-up that left the app (by the agent or an officer).",
 }
 
 
@@ -310,6 +315,12 @@ def summary(cases: list[CaseMetrics]) -> dict:
         "cost_usd": round(sum(c.cost_usd for c in cases), 6),
         "mean_cost_usd_per_case": round(statistics.mean(c.cost_usd for c in cases), 6) if cases else None,
         "unpriced_model_calls": sum(c.unpriced_model_calls for c in cases),
+        # supervised autonomy (ADR 0004, proposed)
+        "follow_ups_sent_on_their_own": sum(c.follow_ups_sent_on_their_own for c in cases),
+        "follow_ups_sent_by_an_officer": sum(c.follow_ups_sent_by_an_officer for c in cases),
+        "follow_ups_held": sum(c.follow_ups_held for c in cases),
+        "follow_ups_marked_wrong": sum(c.follow_ups_marked_wrong for c in cases),
+        "median_seconds_visit_to_first_follow_up": _median([c.seconds_visit_to_first_follow_up for c in cases]),
     }
 
 

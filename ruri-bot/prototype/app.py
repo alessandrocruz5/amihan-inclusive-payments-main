@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import io
 import json
+import contextvars
 import logging
 import os
 import re
@@ -90,6 +91,20 @@ app = FastAPI(title="RuriBot: agri loan gap list (prototype)",
 # Registered before security_headers so that middleware wraps the gate's responses too.
 app.middleware("http")(gate.middleware)
 app.include_router(gate.router)
+
+
+# Who is asking, for the one view both screens share: a signed-in officer sees the whole outbox
+# (held messages and why); everyone else, including the Borrower view, sees only follow-ups sent.
+_OFFICER_ASKING: contextvars.ContextVar = contextvars.ContextVar("officer_asking", default=None)
+
+
+@app.middleware("http")
+async def who_is_asking(request: Request, call_next):
+    token = _OFFICER_ASKING.set(request.cookies.get(gate.COOKIE))  # checked only when a case view is built
+    try:
+        return await call_next(request)
+    finally:
+        _OFFICER_ASKING.reset(token)
 
 
 @app.middleware("http")
@@ -751,6 +766,23 @@ def _engine_call(fn, *a, **kw):
         raise HTTPException(400, str(e))
 
 
+def _follow_ups_for(st) -> dict:
+    """The outbox for an officer; for anyone else only what reached the borrower (ADR 0004, D9):
+    never a held message or the reason it was held (reasons such as an open flag are officer-only)."""
+    sent = [{k: m[k] for k in ("message_id", "kind", "visit", "text", "language", "sent_at", "channel")}
+            for m in st.outbox if m["status"] == "sent"]
+    import autonomy
+    # the borrower asked to stop: shown on their page; every later follow-up is held (opted_out)
+    out = {"follow_ups": sent, "messages_stopped": any(autonomy.opted_out(r.get("text", "")) for r in st.replies)}
+    try:
+        officer = gate.officer_for_token(_OFFICER_ASKING.get())
+    except Exception:  # the account store is down: show the borrower's share, never more
+        officer = None
+    if officer:
+        out["outbox"] = list(st.outbox)
+    return out
+
+
 def _engine_view(st) -> JSONResponse:
     eng, _ = _engine()
     ok, problems = eng.verify(st.case_id)
@@ -774,7 +806,7 @@ def _engine_view(st) -> JSONResponse:
     # metrics hold the officer's decision value, so they sit with what people recorded, unscanned
     return _guard(payload, officer={"officer_decision": st.officer_decision,
                                     "officer_actions": list(st.officer_actions), "open_request": st.open_request,
-                                    "application": st.application, "outbox": list(st.outbox),
+                                    "application": st.application, **_follow_ups_for(st),
                                     "replies": list(st.replies), "replies_for_officer": st.replies_for_officer,
                                     "metrics": eng.metrics(st.case_id).model_dump(mode="json")})
 
@@ -880,6 +912,43 @@ def autonomy_set(request: Request, body: AutonomySetting):
     except ValueError as e:
         raise HTTPException(400, str(e))
     return digest.activity(eng, None)
+
+
+# ---------- scheduled runs (Vercel cron, vercel.json): plain code, no model ----------
+# Vercel calls these with "Authorization: Bearer $CRON_SECRET". Without CRON_SECRET set, they refuse
+# (fail closed): nobody else can make the agent send reminders.
+
+def _cron_allowed(request: Request) -> None:
+    secret = os.environ.get("CRON_SECRET", "")
+    if not secret:
+        raise HTTPException(503, "Scheduled runs are off: CRON_SECRET is not set.")
+    import hmac
+    if not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {secret}"):
+        raise HTTPException(401, "Not a scheduled run.")
+
+
+@app.get("/v2/cron/chaser")
+def cron_chaser(request: Request):
+    """Release follow-ups that waited only for the hour or the daily limit, and queue reminders.
+    Each is then sent or held by autonomy.decide(), as always."""
+    import chaser
+    _cron_allowed(request)
+    eng, _ = _engine()
+    out = chaser.run(eng)
+    log.info("cron chaser: %s", out)  # counts only, no names
+    return out
+
+
+@app.get("/v2/cron/digest")
+def cron_digest(request: Request):
+    """The 7am facts-only digest of follow-ups since midnight; officers read it on the Agent
+    activity tab. Counts go to the log; names stay in the response, which only Vercel sees."""
+    import digest
+    _cron_allowed(request)
+    eng, _ = _engine()
+    a = digest.activity(eng, None)
+    log.info("cron digest: %s", a["counts"])
+    return {"counts": a["counts"], "text": digest.text(a)}
 
 
 @app.get("/v2/engine/cases")

@@ -118,3 +118,10 @@ details.presenter button.alt:hover { background:var(--ink); color:#fff; box-shad
   .send button { width:100%; min-height:56px; }
 }
 
+
+/* messages leaving the app (supervised autonomy): sending hours, how to stop, the phone note */
+.msgnote { margin:14px 0 0; padding:12px 14px; border-radius:12px; background:var(--paper-2); font-size:15px; color:var(--ink-2); }
+.msgnote p { margin:0 0 6px; }
+.msgnote .stopped { color:var(--h-teal-800); font-weight:700; }
+.msgnote button { margin-top:4px; }
+.bubble .note.sentnote { display:flex; gap:6px; align-items:center; margin:10px 0 0; font-size:14px; opacity:.8; }

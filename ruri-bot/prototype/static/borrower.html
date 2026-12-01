@@ -80,6 +80,12 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
       <section class="card" aria-labelledby="hChat">
         <h2 id="hChat" data-t="messages"></h2>
         <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="msgnote" id="msgNote">
+          <p data-t="hoursNote"></p>
+          <p id="stopHow" data-t="stopHow"></p>
+          <p id="stoppedNote" class="stopped" data-t="stopped" hidden></p>
+          <button id="stopMessages" class="alt small" type="button"><span data-t="stopBtn"></span></button>
+        </div>
         <div id="replyBox">
           <label id="hReply" data-t="tapReply"></label>
           <div class="samples" id="replySamples"></div>
@@ -129,6 +135,12 @@ const UI = {
     reviewed: 'A loan officer has checked your papers. The bank will contact you about the result.',
     wait: 'Sending… please wait', needPhoto: 'Choose a photo first.', needText2: 'Write a message first.',
     needTick: 'Tick the box "These are synthetic test documents only" first.',
+    hoursNote: 'The bank sends messages only between 8 AM and 7 PM.',
+    stopHow: 'To stop messages, reply STOP, TIGIL or HUNONG, or tap the button.',
+    stopBtn: 'Stop messages', stopText: 'STOP: please stop sending me messages.',
+    stopConfirm: 'Stop all messages from the bank? You can still reply here and bring your papers.',
+    stopped: 'Messages are stopped. You can still reply here or bring your papers.',
+    sentPhone: 'Sent to your phone', testOutbox: ' (test: no real text yet)', reminder: 'Reminder',
   },
   tl: {
     applyTitle: 'Mag-apply ng pautang para sa sakahan', applyHint: 'Tatlong madaling hakbang. Ang loan officer ang magpapasya.',
@@ -150,6 +162,12 @@ const UI = {
     reviewed: 'Nasuri na ng loan officer ang iyong papeles. Kokontakin ka ng bangko tungkol sa resulta.',
     wait: 'Ipinapadala… sandali lang', needPhoto: 'Pumili muna ng litrato.', needText2: 'Magsulat muna ng mensahe.',
     needTick: 'I-tsek muna ang kahon na "These are synthetic test documents only".',
+    hoursNote: 'Nagpapadala lang ang bangko ng mensahe mula 8 ng umaga hanggang 7 ng gabi.',
+    stopHow: 'Para itigil ang mga mensahe, mag-reply ng STOP, TIGIL o HUNONG, o pindutin ang button.',
+    stopBtn: 'Itigil ang mga mensahe', stopText: 'TIGIL: pakitigil na po ang pagpapadala ng mensahe.',
+    stopConfirm: 'Itigil ang lahat ng mensahe mula sa bangko? Puwede ka pa ring mag-reply dito at magdala ng papeles.',
+    stopped: 'Itinigil na ang mga mensahe. Puwede ka pa ring mag-reply dito o magdala ng papeles.',
+    sentPhone: 'Ipinadala sa cellphone mo', testOutbox: ' (test: wala pang totoong text)', reminder: 'Paalala',
   },
   ceb: {
     applyTitle: 'Pag-apply og pautang para sa uma', applyHint: 'Tulo ka sayon nga lakang. Ang loan officer ang modesisyon.',
@@ -171,6 +189,12 @@ const UI = {
     reviewed: 'Nasusi na sa loan officer ang imong papeles. Kontakon ka sa bangko bahin sa resulta.',
     wait: 'Gipadala… kadiyot lang', needPhoto: 'Pili una og litrato.', needText2: 'Pagsulat una og mensahe.',
     needTick: 'I-tsek una ang kahon nga "These are synthetic test documents only".',
+    hoursNote: 'Magpadala lang ang bangko og mensahe gikan 8 sa buntag hangtod 7 sa gabii.',
+    stopHow: 'Aron mohunong ang mga mensahe, i-reply ang STOP, TIGIL o HUNONG, o pindota ang button.',
+    stopBtn: 'Hunonga ang mga mensahe', stopText: 'HUNONG: palihug hunonga na ang pagpadala og mensahe.',
+    stopConfirm: 'Hunongon ang tanang mensahe gikan sa bangko? Mahimo ka gihapon mo-reply diri ug magdala og papeles.',
+    stopped: 'Gihunong na ang mga mensahe. Mahimo ka gihapon mo-reply diri o magdala og papeles.',
+    sentPhone: 'Gipadala sa imong cellphone', testOutbox: ' (test: wala pay tinuod nga text)', reminder: 'Pahinumdom',
   },
 };
 const UI_LANG = { en: 'en', tl: 'tl', taglish: 'tl', ilo: 'tl', hil: 'tl', ceb: 'ceb' };
@@ -195,7 +219,7 @@ let current = null;
 const caseId = new URLSearchParams(location.search).get('case');
 
 function busy(on) {
-  ['simulate', 'sendVisit', 'sendReply', 'sendApply'].forEach(id => $(id).disabled = on);
+  ['simulate', 'sendVisit', 'sendReply', 'sendApply', 'stopMessages'].forEach(id => $(id).disabled = on);
   $('waitMsg').hidden = !on; $('waitMsg').textContent = on ? t('wait') : '';
 }
 function fail(msg) { $('err').textContent = msg; $('err').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
@@ -219,12 +243,19 @@ const PATHS = {
   check: ['M20 6 9 17l-5-5'], alert: ['M12 6v8', 'M12 18h.01'], question: ['M9 9a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 1.9V14', 'M12 18h.01'],
   replace: ['M3 12a9 9 0 0 1 15-6.7L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-15 6.7L3 16', 'M3 21v-5h5'],
   file: ['M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z', 'M14 3v6h6'],
+  phone: ['M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M11 18h2'],
 };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'ic'); svg.setAttribute('aria-hidden', 'true');
   (PATHS[name] || []).forEach(d => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); });
   return svg;
+}
+// a follow-up that left the app: say so, and say when v1's test outbox stood in for a real text
+function phoneNote(f) {
+  const p = el('p', null, 'note sentnote'); p.appendChild(icon('phone'));
+  p.appendChild(document.createTextNode(' ' + t('sentPhone') + (f.channel === 'sms' ? '' : t('testOutbox'))));
+  return p;
 }
 const ICON = { present: 'check', missing: 'alert', problem: 'replace' };
 
@@ -273,7 +304,14 @@ function show(j) {
     const b = bubble(t('bank'), 'bank');
     if (r.message) { b.appendChild(el('pre', r.message.text)); const n = reviewNote(r.message); if (n) b.appendChild(n); }
     else b.appendChild(el('div', t('nothingMore')));
+    const sentHere = (j.follow_ups || []).filter(f => f.visit === r.round);
+    const gap = sentHere.find(f => f.kind === 'gap_list');
+    if (gap) b.appendChild(phoneNote(gap));
     chat.appendChild(b);
+    sentHere.filter(f => f.kind === 'reminder').forEach(f => {  // reminders the bank sent for this visit
+      const m = bubble(t('bank') + ' · ' + t('reminder'), 'bank');
+      m.appendChild(el('pre', f.text)); m.appendChild(phoneNote(f)); chat.appendChild(m);
+    });
     j.officer_actions.filter(a => a.visit === r.round).map(a => ({ seq: a.seq, a }))
       .concat(j.replies.filter(x => x.visit === r.round).map(x => ({ seq: x.seq, x })))
       .sort((p, q) => p.seq - q.seq)
@@ -300,6 +338,10 @@ function show(j) {
       });
   });
   chat.scrollTop = chat.scrollHeight;
+
+  // stopping messages: the borrower's own choice, shown back to them
+  $('stoppedNote').hidden = !j.messages_stopped; $('stopMessages').hidden = !!j.messages_stopped; $('stopHow').hidden = !!j.messages_stopped;
+  $('msgNote').hidden = j.officer_decision !== 'pending';
 
   // another visit is possible while anything is outstanding, until the case is closed
   $('visit').hidden = !(last.message || j.open_request) || closed;
@@ -405,6 +447,16 @@ $('sendReply').onclick = async () => {
     show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }));
     $('replyText').value = '';
+  } catch (e) { fail(e.message); }
+  finally { busy(false); }
+};
+$('stopMessages').onclick = async () => {
+  if (!current || !confirm(t('stopConfirm'))) return;
+  $('err').textContent = '';
+  busy(true);
+  try {
+    show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t('stopText') }) }));
   } catch (e) { fail(e.message); }
   finally { busy(false); }
 };

@@ -602,7 +602,7 @@ class CaseEngine:
         # Held and chained by self._db, validated before it is held; written with the rest of the
         # operation's events in one store write (see _BatchingStore).
         return self._db.append(case_id, {
-            "at": datetime.now(PH_TZ).isoformat(timespec="milliseconds"),
+            "at": self.clock().astimezone(PH_TZ).isoformat(timespec="milliseconds"),  # real time unless a test sets the clock
             "case_id": case_id, "visit": visit, "actor": actor, "kind": kind, "source": source,
             "citations": list(dict.fromkeys(citations)), "payload": payload})
 

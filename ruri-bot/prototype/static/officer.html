@@ -759,6 +759,9 @@ async function loadMetrics() {
     tile(box, s.documents_read + ' / ' + s.documents_reused, 'documents read / reused', null, j.definitions.documents_reused);
     tile(box, s.median_agent_processing_ms == null ? '—' : (s.median_agent_processing_ms / 1000).toFixed(1) + ' s', 'median RuriBot processing per case');
     tile(box, s.replies_for_officer + ' / ' + s.replies, 'replies passed to officer / total');
+    tile(box, s.follow_ups_sent_on_their_own + ' / ' + s.follow_ups_sent_by_an_officer, 'follow-ups sent by the agent / by an officer', null, j.definitions.follow_ups_sent_on_their_own);
+    tile(box, s.follow_ups_held + ' · ' + s.follow_ups_marked_wrong + ' wrong', 'follow-ups held for an officer · marked wrong', null, j.definitions.follow_ups_held);
+    tile(box, dur(s.median_seconds_visit_to_first_follow_up), 'median time to the first follow-up', null, j.definitions.seconds_visit_to_first_follow_up);
     if (s.cases_without_plan_data) tile(box, String(s.cases_without_plan_data), 'cases opened before loop data existed');
     const tb = $('metricRows'); tb.replaceChildren();
     if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No cases on this server yet.', 'note').colSpan = 10; tb.appendChild(tr); }

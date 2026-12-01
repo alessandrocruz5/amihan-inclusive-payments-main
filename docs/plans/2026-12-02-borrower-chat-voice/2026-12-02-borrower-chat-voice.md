@@ -1,7 +1,7 @@
 ---
 type: plan
 kind: feature
-status: draft
+status: in-progress
 version: v1 = chat-only page and read-aloud (prompts 01–03); v2 = talk-to-reply and translation, demo only (04–06); v3 = real voice (07, needs approvals)
 repo: amihan-inclusive-payments-main
 delivery: local
@@ -152,3 +152,10 @@ tags: [plan, borrower-view, voice, accessibility]
 
 ## Log
 - 2026-12-02: drafted on the fork from the user's idea (chat-only Borrower view with voice and translation). Not audited.
+- 2026-12-02: v1 (prompts 01–03) built on `feature/borrower-chat-v1`:
+  - **Pinned summary:** a one-line bar (the status, a Listen button, tap to open the explanation and the papers list) pinned above the one chat card.
+  - **Photos from the chat:** a camera button in the composer. Choosing photos opens a tray with the acknowledgement, the data notice and Send papers (same route).
+  - **Tap replies** sit above the text box. The sending-hours note and Stop sit under the chat.
+  - **Listen:** reads bank messages and the summary aloud, using only voices the phone runs itself; it is hidden when there is no such voice for the language. The macOS test machine has local English voices but no Filipino one, so Listen showed for English messages and hid for Tagalog. Clause codes are skipped when reading.
+  - **Tests:** B1–B5 and B10 in `tests/test_borrower_chat.py`; 351 pass. Reading aloud itself was checked in a browser.
+

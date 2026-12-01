@@ -2,13 +2,13 @@
 type: plan
 kind: feature
 status: in-progress
-version: v1 (prompts 01–09); v2 = real SMS (prompt 10)
+version: v1 (prompts 01–09); v2 = real SMS and the Borrower view for it (prompts 10–11)
 repo: amihan-inclusive-payments-main
 delivery: local
 base: main
 created: 2026-12-02
 risk: high
-prompts: 10
+prompts: 11
 depends_on: ADR 0004 (proposed, PR #6)
 tags: [plan, autonomy]
 ---
@@ -17,7 +17,7 @@ tags: [plan, autonomy]
 | Version | What it delivers | Prompts | Needs before it starts |
 |---|---|---|---|
 | **v1** | The whole feature against a **test outbox**: messages are decided, sent or held, logged, sampled and switchable, but no real borrower is contacted. Runs in the demo and the pilot evals. | 01–09 | Gate 0 |
-| **v2** | A real SMS sender, allowlisted test numbers first. | 10 | v1 done, compliance clears real borrower data, the pilot bank agrees to automated messages |
+| **v2** | A real SMS sender, allowlisted test numbers first, and the Borrower view changes a borrower needs once real messages go out: reminders in the chat, which messages were texted, how to stop them, and sending hours. | 10–11 | v1 done, compliance clears real borrower data, the pilot bank agrees to automated messages |
 
 ## Request
 > create another branch and create a plan for this: L3 – Supervised Autonomy level in agentic banking
@@ -29,6 +29,7 @@ tags: [plan, autonomy]
 | R3 | Officers supervise: an off switch per bank, branch and Case (off by default); every send on the Case timeline and in a daily list; a daily sample that officers mark right or wrong; one wrong mark turns the action off for that bank. |
 | R4 | Nothing else changes level. Attaching documents, checklist changes and the loan packet stay officer-gated. Approve, decline and score still have no tool. |
 | R5 | No real borrower is contacted until compliance clears real data and the pilot bank agrees (v2). In v1, messages go to a **test outbox** that records what would be sent. |
+| R7 | **v2:** the Borrower view matches what reached the borrower's phone: every reminder appears in the chat, texted messages are marked, the borrower can see how to stop messages (and stop them from the page), and the sending hours are explained. It never shows why a message was held. |
 | R6 | Autonomy is earned. Must-pass eval cases for the action, a pilot period in "officer confirms" mode, and pilot metrics (sent automatically, held, sampled, marked wrong, off-switch use, time from Visit to message). |
 
 ## Gate 0: before any prompt runs
@@ -76,6 +77,8 @@ How sending is controlled:
 3. Who may switch autonomy on: any officer, or a supervisor role (not in `officers.py` yet)?
 4. Opt-out: which words stop messages ("STOP", "TIGIL", "HUNONG")? Should they also hold every future message for that Case?
 5. Is the rule "one wrong message turns it off" right, or should it be a rate over a window?
+- **D9 v2 Borrower view shows only what was sent** *(added 2026-12-02)*. The page lists sent follow-ups from the outbox as bank messages. Held and cancelled messages, and every hold reason, stay off the page: reasons such as "flag open" are for officers only (the same rule that keeps flags off the Borrower view today). A held message appears only once it is sent.
+- **D10 Stopping from the page is a borrower action** *(added 2026-12-02)*. A "Stop messages" button writes a `borrower_reply`-style event in the borrower's own words (actor `borrower`), so it goes through the same opt-out check as a texted STOP. Nothing else changes: the file, its checklist and the officer's view stay as they are, and the borrower can still reply or bring papers.
 
 ## Audit (2026-12-02)
 Checked against `main` at `86a5f69`. **Result: PASS WITH CHANGES.** All fixes below are already applied in this plan.
@@ -122,6 +125,10 @@ Event kinds are stored as plain text (`migrations/0001_case_store.sql:28`), so n
 | `P/tests/test_autonomy_evals.py`, `evals.md` | C/M | Must-pass eval cases (below) over the 20 synthetic Cases | R6 | 08 |
 | `CLAUDE.md`, `GLOSSARY.md`, `P/README.md` | M | The Hard rule 3 exception; terms *Supervised action*, *Held message*, *Off switch*; ops notes | Gate 0 | 09 |
 | `P/outbox.py` (`SmsSender`) | M | **v2 only:** real SMS behind an env flag, allowlisted test numbers first | R5 | 10 |
+| `P/static/borrower.html` | M | **v2 only:** sent reminders as bank bubbles in the chat; a "Sent to your phone" note on each texted message; a "Stop messages" button and a line on how to stop by text ("Reply STOP, TIGIL or HUNONG"); one line on sending hours (08:00–19:00). Strings in English, Tagalog and Cebuano | R7, D9 | 11 |
+| `P/app.py` | M | **v2 only:** the Case read the Borrower view uses returns sent follow-ups only (text, kind, when, channel), never held messages or reasons; the full outbox stays on officer routes | R7, D9 | 11 |
+| `P/case_engine.py` | M | **v2 only:** `stop_messages(case_id)`, a borrower action logged in their words; repeated taps are idempotent | R7, D10 | 11 |
+| `P/tests/test_borrower_follow_ups.py`, `P/tests/test_screens.py` | C/M | **v2 only:** A17–A20, and that no hold reason or officer-only word reaches the Borrower view | R7 | 11 |
 
 ## Must-pass eval cases (prompt 08)
 | ID | Test | Expected |
@@ -142,6 +149,10 @@ Event kinds are stored as plain text (`migrations/0001_case_store.sql:28`), so n
 | A14 | The 6-document demo and the 20-case set | Unchanged results (regression baseline) |
 | A15 | Live mode, message rewritten by Claude | Template text queued, or held; the rewrite never leaves the app on its own (D7) |
 | A16 | A Case purged by retention | Its reviews and outbox records are gone too |
+| A17 | **v2:** a reminder is sent | It appears in the Borrower view chat as a bank message, marked "Sent to your phone" |
+| A18 | **v2:** a message is held (e.g. a flag is open) | Nothing about it is on the Borrower view, not even the reason; it appears once an officer sends it |
+| A19 | **v2:** the borrower taps "Stop messages", or texts STOP / TIGIL / HUNONG | Every later follow-up is held (opted out); the page says messages are stopped; the file and checklist are unchanged |
+| A20 | **v2:** the Borrower view in each language | The sending-hours line and the stop instructions show in English, Tagalog and Cebuano |
 
 ## Blast radius
 **Risk: high.** This touches the audit trail's event and actor rules, adds a path that contacts people, and changes a Hard rule.
@@ -172,6 +183,7 @@ Event kinds are stored as plain text (`migrations/0001_case_store.sql:28`), so n
 | 08 | Must-pass evals A1–A14 | sonnet | high | 01–07 | `tests/test_autonomy_evals.py`, `evals.md` |
 | 09 | Docs, glossary, CLAUDE.md exception | haiku | low | 08, ADR accepted | `CLAUDE.md`, `GLOSSARY.md`, `README.md` |
 | 10 | **v2:** real SMS sender | opus | high | v1 done, compliance, bank sign-off | `outbox.py` |
+| 11 | **v2:** Borrower view for real messages (reminders, texted marks, stop, sending hours) | sonnet | medium | 10 | `static/borrower.html`, `app.py`, `case_engine.py`, `tests/test_borrower_follow_ups.py`, `tests/test_screens.py` |
 
 Run sequentially: 02 and 03 share `case_engine.py` and the event rules, and every prompt shares the test run. Prompts 02 and 03 use opus because they change the audit trail and who may write what. People review prompts 02, 03 and 09 before merge (CLAUDE.md: decisions, records, audit trail).
 
@@ -199,4 +211,4 @@ Run locally or against a database: the temporary Vercel demo store has no office
   - **Reminders follow only a gap list the borrower got**, and never stack on a message still waiting.
   - **The officer acting is the signed-in account**, not a name typed into a field.
   - **CLAUDE.md is unchanged.** The Hard rule 3 exception is added when the ADR is accepted.
-
+- 2026-12-02: v2 extended with prompt 11, the Borrower view changes needed once real messages go out (R7, D9, D10, evals A17–A20): reminders in the chat, "Sent to your phone" marks, a way to stop messages, and the sending hours. In v1 the Borrower view is unchanged (D8).

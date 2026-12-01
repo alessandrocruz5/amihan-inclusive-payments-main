@@ -73,6 +73,7 @@ from pydantic import BaseModel, ConfigDict
 
 import time
 
+import autonomy
 import lookup
 import masking
 import metrics as metrics_mod
@@ -82,6 +83,8 @@ import process
 import replies
 import solution
 import case_store
+import outbox as outbox_mod
+import supervision
 from case_store import CaseStore
 from lookup import PH_TZ, Timeline
 
@@ -95,13 +98,27 @@ CASE_STATUSES = ("open", "incomplete", "flagged", "ready_for_review")  # agent s
 EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "check", "gap", "flag",
                "status_changed", "borrower_message", "loan_file_assembled", "officer_viewed", "officer_decision",
                "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search", "model_call",
-               "live_call_refused", "application_received")
+               "live_call_refused", "application_received",
+               # supervised autonomy (ADR 0004, proposed): a borrower follow-up's way out of the app
+               "message_queued", "message_sent", "message_held", "message_cancelled", "message_reviewed")
 MODEL_CALL_KEYS = {"call", "model", *model_usage.TOKEN_FIELDS, "cost_usd"}  # tokens and estimated cost only
 REFUSAL_KEYS = {"call", "reason", "calls_needed", "detail"}  # which call, why, how many: no names or files
 PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
 PERSON_KINDS = {"officer_viewed": "officer", "officer_decision": "officer", "officer_search": "officer",
-                "borrower_reply": "borrower", "application_received": "borrower"}
-OFFICER_KINDS = ("officer_viewed", "officer_decision", "officer_search")  # the only kinds actor "officer" may write
+                "borrower_reply": "borrower", "application_received": "borrower",
+                "message_cancelled": "officer", "message_reviewed": "officer"}
+OFFICER_KINDS = ("officer_viewed", "officer_decision", "officer_search",  # the only kinds actor "officer" may write
+                 "message_sent", "message_cancelled", "message_reviewed")
+# The dispatcher queues a borrower follow-up and sends or holds it, as autonomy.decide() says; it writes nothing else.
+# Only it queues or holds; a message is sent by the dispatcher (supervised) or by an officer (a held message).
+DISPATCHER_KINDS = ("message_queued", "message_sent", "message_held")
+MESSAGE_QUEUED_KEYS = {"message_id", "key", "kind", "text", "generator", "language", "items", "citations", "note"}
+MESSAGE_SENT_KEYS = {"message_id", "channel", "delivery_id", "sent_by", "mode"}
+MESSAGE_HELD_KEYS = {"message_id", "reasons"}
+MESSAGE_CANCELLED_KEYS = {"message_id", "officer"}
+MESSAGE_REVIEWED_KEYS = {"message_id", "officer", "verdict"}
+REVIEW_VERDICTS = ("right", "wrong")
+SEND_FAILED = "send_failed"
 OFFICER_SEARCH_KEYS = {"officer", "query", "corpus_sha256", "hits"}
 BORROWER_KINDS = ("documents_submitted", "borrower_reply", "application_received")  # the only kinds actor "borrower" may write
 BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
@@ -112,7 +129,7 @@ OFFICER_DECISIONS = ("approved", "declined", "more_info_requested")
 FINAL_DECISIONS = ("approved", "declined")
 OFFICER_DECISION_KEYS = {"officer", "decision", "reason", "items", "loan_file_sha256", "status", "underwriting_reviewed"}
 OFFICER_REQUEST_SOURCE = "solution.compose_officer_request"
-Actor = Literal["system", "borrower", "officer", "lookup", "process", "solution", "planner"]
+Actor = Literal["system", "borrower", "officer", "lookup", "process", "solution", "planner", "dispatcher"]
 
 
 class _Strict(BaseModel):
@@ -175,6 +192,7 @@ class CaseState(_Strict):
     loop: dict = {}                         # loop metrics for pilot reporting
     opened_via: str = "officer_screen"      # who started the Case: an officer, or the borrower applying by chat
     application: Optional[dict] = None      # the borrower's application message, as written (borrower_chat only)
+    outbox: tuple[dict, ...] = ()           # borrower follow-ups on their way out of the app: queued, sent, held, cancelled
 
 
 class DecisionGuardError(ValueError):
@@ -186,6 +204,13 @@ class CaseConflictError(ValueError):
 
 
 # ---------- helpers ----------
+
+def _officer_name(officer: str) -> str:
+    officer = (officer or "").strip()
+    if not officer or len(officer) > 80:
+        raise ValueError("officer name required (max 80 characters)")
+    return officer
+
 
 def _item_labels(items) -> tuple[str, ...]:
     labels = []
@@ -464,6 +489,10 @@ class CaseEngine:
         self.store: CaseStore = store
         self._lock = threading.RLock()
         self._db = _BatchingStore(store)  # every timeline read and write of the engine goes through it
+        # supervised autonomy (ADR 0004, proposed): who may send, where it goes, and the clock limits are read against
+        self.settings = supervision.from_env()
+        self.sender: outbox_mod.Sender = outbox_mod.TestOutbox()
+        self.clock: Callable[[], datetime] = lambda: datetime.now(PH_TZ)
 
     @contextlib.contextmanager
     def _operation(self):
@@ -493,6 +522,8 @@ class CaseEngine:
             raise DecisionGuardError(f"event kind {kind!r} is not allowed")
         if (kind in PERSON_KINDS and PERSON_KINDS[kind] != actor) or (actor == "officer" and kind not in OFFICER_KINDS) \
                 or (actor == "borrower" and kind not in BORROWER_KINDS) \
+                or (actor == "dispatcher" and kind not in DISPATCHER_KINDS) \
+                or (kind in ("message_queued", "message_held") and actor != "dispatcher") \
                 or ((kind in PLANNER_KINDS) != (actor == "planner")):
             raise DecisionGuardError(f"actor {actor!r} cannot write a {kind} event")
         if kind == "officer_search":
@@ -501,6 +532,8 @@ class CaseEngine:
                     or not 0 < len(payload["query"]) <= 500:
                 raise DecisionGuardError(f"officer_search payload must be {sorted(OFFICER_SEARCH_KEYS)}, query 1-500 chars")
             return
+        if kind in DISPATCHER_KINDS + ("message_cancelled", "message_reviewed"):
+            self._guard_message(kind, payload, actor)  # shape; message_queued text then gets the decision-word scan below
         if kind in ("application_received", "borrower_reply") and masking.has_unmasked_number(str(payload.get("text", ""))):
             raise DecisionGuardError(f"{kind} text holds an ID or account number that was not masked (Hard rule 9)")
         if kind == "application_received":
@@ -542,6 +575,25 @@ class CaseEngine:
             raise DecisionGuardError("a loan file must carry officer_decision 'pending'")
         if kind == "officer_viewed" and set(payload) - {"officer", "loan_file_sha256", "status"}:
             raise DecisionGuardError("officer_viewed records who looked, not what they decided")
+
+    @staticmethod
+    def _guard_message(kind: str, payload: dict, actor: str) -> None:
+        keys = {"message_queued": MESSAGE_QUEUED_KEYS, "message_sent": MESSAGE_SENT_KEYS, "message_held": MESSAGE_HELD_KEYS,
+                "message_cancelled": MESSAGE_CANCELLED_KEYS, "message_reviewed": MESSAGE_REVIEWED_KEYS}[kind]
+        if set(payload) != keys:
+            raise DecisionGuardError(f"{kind} payload keys must be {sorted(keys)}")
+        if kind == "message_queued":
+            if payload["kind"] not in autonomy.KINDS or payload["generator"] != "template":
+                raise DecisionGuardError("only template text is queued to leave the app (ADR 0004, D7)")
+            if masking.has_unmasked_number(str(payload["text"])):
+                raise DecisionGuardError("a queued message holds an ID or account number that was not masked (Hard rule 9)")
+        if kind == "message_held" and (not payload["reasons"]
+                                       or set(payload["reasons"]) - set(autonomy.HOLD_REASONS) - {SEND_FAILED}):
+            raise DecisionGuardError("message_held reasons must come from autonomy.HOLD_REASONS")
+        if kind == "message_sent" and (actor == "dispatcher") != (payload["sent_by"] == "dispatcher"):
+            raise DecisionGuardError("message_sent names who sent it: the dispatcher, or the officer")
+        if kind == "message_reviewed" and payload["verdict"] not in REVIEW_VERDICTS:
+            raise DecisionGuardError(f"verdict must be one of {REVIEW_VERDICTS}")
 
     def _append(self, case_id: str, visit: int, actor: str, kind: str, source: str,
                 citations=(), payload: Optional[dict] = None) -> Event:
@@ -771,6 +823,138 @@ class CaseEngine:
         outcome = self._search_for_needs(case_id, visit, outcome, self._reply_items(st))
         self._append(case_id, visit, "planner", "plan_outcome", "planner.review_visit",
                      _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
+        if msg:  # the gap list on its way out: sent, or held for an officer (ADR 0004)
+            self._queue_follow_up(case_id, visit, "gap_list", msg.model_dump(mode="json"), intake.applicant)
+
+    # ----- borrower follow-ups leaving the app (ADR 0004, proposed) -----
+    def _queue_follow_up(self, case_id: str, visit: int, kind: str, msg: dict, applicant: str) -> Optional[str]:
+        """Queue one follow-up and dispatch it. Only template text leaves the app (D7): a live
+        rewrite stays in the Borrower view and its template is queued instead. Returns the
+        message id, or None when this exact follow-up was already queued today (no duplicates)."""
+        now = self.clock()
+        items = [solution.MessageItem(**i) for i in msg["items"]]
+        if msg["generator"] == "template":
+            text, lang, note = msg["text"], msg["language_used"], ""
+        else:
+            lang = msg["language_requested"] if msg["language_requested"] in solution.OFFLINE_LANGS \
+                else solution.FALLBACK[msg["language_requested"]]
+            text, note = solution.render_template(lang, applicant, items), "template text queued; the live rewrite is shown in the Borrower view only"
+        key = hashlib.sha256(json.dumps([case_id, visit, kind, sorted(i.key for i in items),
+                                         now.astimezone(PH_TZ).date().isoformat()]).encode()).hexdigest()[:16]
+        st = self.get(case_id)
+        if any(m["key"] == key for m in st.outbox):
+            return None
+        message_id = f"M{len(st.outbox) + 1}"
+        self._append(case_id, visit, "dispatcher", "message_queued", "outbox.queue", list(msg["citations"]),
+                     {"message_id": message_id, "key": key, "kind": kind, "text": masking.mask_numbers(text),
+                      "generator": "template", "language": lang, "items": [i.key for i in items],
+                      "citations": list(msg["citations"]), "note": note})
+        self._dispatch(case_id, message_id, now)
+        return message_id
+
+    def _dispatch(self, case_id: str, message_id: str, now: datetime) -> None:
+        st = self.get(case_id)
+        m = next(x for x in st.outbox if x["message_id"] == message_id)
+        mode = self.settings.mode_for(case_id)
+        sent = [autonomy.Sent(kind=x["kind"], visit=x["visit"], at=datetime.fromisoformat(x["sent_at"]))
+                for x in st.outbox if x["status"] == "sent"]
+        out = autonomy.Outgoing(kind=m["kind"], visit=m["visit"], generator=m["generator"], text=m["text"],
+                                item_clauses=tuple((c,) for c in m["citations"]) if m["items"] else ())
+        decision = autonomy.decide(mode, out, outbox_mod.case_facts(st), sent, now)
+        if not decision.send:
+            if tuple(m["reasons"]) != decision.reasons:  # log a hold once per set of reasons
+                self._append(case_id, m["visit"], "dispatcher", "message_held", "autonomy.decide", m["citations"],
+                             {"message_id": message_id, "reasons": list(decision.reasons)})
+            return
+        self._deliver(case_id, m, "dispatcher", "dispatcher", mode, now)
+
+    def _deliver(self, case_id: str, m: dict, actor: str, sent_by: str, mode: str, now: datetime) -> None:
+        try:
+            d = self.sender.send(case_id, m["message_id"], m["text"], now)
+        except Exception as e:  # a failed send never breaks the visit: the message waits for an officer
+            log.warning("follow-up send failed (%s)", type(e).__name__)
+            self._append(case_id, m["visit"], "dispatcher", "message_held", "outbox.send", m["citations"],
+                         {"message_id": m["message_id"], "reasons": [SEND_FAILED]})
+            return
+        self._append(case_id, m["visit"], actor, "message_sent", f"outbox.{d.channel}", m["citations"],
+                     {"message_id": m["message_id"], "channel": d.channel, "delivery_id": d.delivery_id,
+                      "sent_by": sent_by, "mode": mode})
+
+    def _held(self, st: CaseState, message_id: str) -> dict:
+        m = next((x for x in st.outbox if x["message_id"] == message_id), None)
+        if m is None:
+            raise KeyError(f"no message {message_id!r} on case {st.case_id}")
+        if m["status"] != "held":
+            raise CaseConflictError(f"message {message_id} is {m['status']}, not held")
+        return m
+
+    @_operation_method
+    def send_held(self, case_id: str, message_id: str, officer: str) -> CaseState:
+        """The manual path: an officer sends a held message. Their action, logged with their name."""
+        officer = _officer_name(officer)
+        with self._lock:
+            st = self.get(case_id)
+            m = self._held(st, message_id)
+            if st.officer_decision != "pending":
+                raise CaseConflictError(f"case {case_id} is closed; open a new case for a new application")
+            self._deliver(case_id, m, "officer", officer, self.settings.mode_for(case_id), self.clock())
+        return self.get(case_id)
+
+    @_operation_method
+    def cancel_message(self, case_id: str, message_id: str, officer: str) -> CaseState:
+        officer = _officer_name(officer)
+        with self._lock:
+            m = self._held(self.get(case_id), message_id)
+            self._append(case_id, m["visit"], "officer", "message_cancelled", f"officer:{officer}", m["citations"],
+                         {"message_id": message_id, "officer": officer})
+        return self.get(case_id)
+
+    @_operation_method
+    def review_message(self, case_id: str, message_id: str, officer: str, verdict: str) -> CaseState:
+        """An officer checks a message the agent sent on its own. One marked wrong puts the action back
+        to manual for every Case (autonomy.yaml: wrong_turns_off), logged with the officer's name."""
+        officer = _officer_name(officer)
+        if verdict not in REVIEW_VERDICTS:
+            raise ValueError(f"verdict must be one of {REVIEW_VERDICTS}")
+        with self._lock:
+            st = self.get(case_id)
+            m = next((x for x in st.outbox if x["message_id"] == message_id), None)
+            if m is None or m["status"] != "sent" or m["sent_by"] != "dispatcher":
+                raise CaseConflictError("only a message the agent sent on its own is reviewed")
+            if m["review"]:
+                raise CaseConflictError(f"message {message_id} was already reviewed")
+            self._append(case_id, m["visit"], "officer", "message_reviewed", f"officer:{officer}", m["citations"],
+                         {"message_id": message_id, "officer": officer, "verdict": verdict})
+        if verdict == "wrong" and autonomy.policy().wrong_turns_off:
+            self.settings.set(supervision.ALL, "manual", officer, f"message {message_id} on {case_id} marked wrong")
+        return self.get(case_id)
+
+    @_operation_method
+    def queue_reminder(self, case_id: str) -> Optional[str]:
+        """A reminder for checklist items still open: the latest gap list's template text again.
+        Plain code, no model (the 2pm chaser runs it). None when there is nothing to remind."""
+        with self._lock:
+            st = self.get(case_id)
+            last = st.visits[-1] if st.visits else None
+            if not last or not last.message or st.officer_decision != "pending" or st.open_request:
+                return None
+            this_visit = [m for m in st.outbox if m["visit"] == last.visit]
+            # remind only after the borrower got this visit's gap list, and never stack on a message still waiting
+            if not any(m["status"] == "sent" for m in this_visit) or any(m["status"] in ("queued", "held") for m in this_visit):
+                return None
+            return self._queue_follow_up(case_id, last.visit, "reminder", last.message, st.applicant)
+
+    @_operation_method
+    def release_due(self, case_id: str) -> bool:
+        """Try again a message held only for reasons that pass with time (sending hours, the daily
+        limit). True if one was sent."""
+        with self._lock:
+            st = self.get(case_id)
+            for m in st.outbox:
+                if m["status"] == "held" and m["reasons"] and set(m["reasons"]) <= autonomy.TIME_REASONS:
+                    self._dispatch(case_id, m["message_id"], self.clock())
+                    return self.get(case_id).outbox[st.outbox.index(m)]["status"] == "sent"
+        return False
 
     # ----- public API -----
     @_operation_method
@@ -1031,6 +1215,7 @@ class CaseEngine:
         reply_log, last_view_seq = [], 0
         plans, open_needs = [], []
         application = None
+        outbox: dict[str, dict] = {}
         visits: dict[int, dict] = {}
         for e in evs:
             v = visits.setdefault(e.visit, {"visit": e.visit, "new_files": (), "superseded": (), "message": None})
@@ -1053,6 +1238,23 @@ class CaseEngine:
                 if plans:
                     plans[-1]["outcome"] = e.payload
                     open_needs = e.payload["open_needs"]
+            elif e.kind == "message_queued":
+                p = e.payload
+                outbox[p["message_id"]] = {**{k: p[k] for k in ("message_id", "key", "kind", "text", "generator", "language",
+                                                                "items", "citations", "note")},
+                                           "visit": e.visit, "queued_at": e.at, "status": "queued", "reasons": [],
+                                           "sent_at": None, "sent_by": None, "channel": None, "mode": None,
+                                           "cancelled_by": None, "review": None}
+            elif e.kind == "message_held" and e.payload["message_id"] in outbox:
+                outbox[e.payload["message_id"]].update(status="held", reasons=list(e.payload["reasons"]))
+            elif e.kind == "message_sent" and e.payload["message_id"] in outbox:
+                outbox[e.payload["message_id"]].update(status="sent", sent_at=e.at, sent_by=e.payload["sent_by"],
+                                                       channel=e.payload["channel"], mode=e.payload["mode"])
+            elif e.kind == "message_cancelled" and e.payload["message_id"] in outbox:
+                outbox[e.payload["message_id"]].update(status="cancelled", cancelled_by=e.payload["officer"])
+            elif e.kind == "message_reviewed" and e.payload["message_id"] in outbox:
+                outbox[e.payload["message_id"]]["review"] = {"verdict": e.payload["verdict"],
+                                                             "officer": e.payload["officer"], "at": e.at}
             elif e.kind == "application_received":
                 application = {**e.payload, "at": e.at, "seq": e.seq}
             elif e.kind == "borrower_reply":
@@ -1092,7 +1294,8 @@ class CaseEngine:
                          replies=tuple(reply_log), replies_for_officer=len(pending),
                          pending_questions=tuple(pending), plans=tuple(plans), open_needs=tuple(open_needs),
                          loop=_loop_metrics(plans, open_needs),
-                         opened_via=o.get("opened_via", "officer_screen"), application=application)
+                         opened_via=o.get("opened_via", "officer_screen"), application=application,
+                         outbox=tuple(outbox.values()))
 
     def metrics(self, case_id: str) -> metrics_mod.CaseMetrics:
         """Per-case metrics, replayed from the Case timeline (see metrics.py)."""

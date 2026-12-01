@@ -774,7 +774,7 @@ def _engine_view(st) -> JSONResponse:
     # metrics hold the officer's decision value, so they sit with what people recorded, unscanned
     return _guard(payload, officer={"officer_decision": st.officer_decision,
                                     "officer_actions": list(st.officer_actions), "open_request": st.open_request,
-                                    "application": st.application,
+                                    "application": st.application, "outbox": list(st.outbox),
                                     "replies": list(st.replies), "replies_for_officer": st.replies_for_officer,
                                     "metrics": eng.metrics(st.case_id).model_dump(mode="json")})
 
@@ -817,6 +817,69 @@ def engine_open(request: Request, body: OpenCaseRequest):
     resp = _engine_view(st)
     resp.status_code = 201
     return resp
+
+
+# ---------- supervised autonomy (ADR 0004, proposed): borrower follow-ups leaving the app ----------
+# Officer-only (gate.py). The officer acting is the signed-in account, never a name typed in a field.
+
+def _signed_in(request: Request) -> str:
+    who = gate.officer_for_token(request.cookies.get(gate.COOKIE))
+    if not who:
+        raise HTTPException(401, "Sign in as a loan officer to use this.")
+    return who
+
+
+class AutonomySetting(BaseModel):
+    mode: Literal["manual", "supervised"]
+    scope: str = "all"          # "all", or one Case id
+    why: str = Field("", max_length=300)
+
+
+class MessageReview(BaseModel):
+    verdict: Literal["right", "wrong"]
+
+
+@app.post("/v2/engine/cases/{case_id}/messages/{message_id}/send")
+def engine_message_send(request: Request, case_id: str, message_id: str):
+    """The manual path: an officer sends a held follow-up."""
+    eng, _ = _engine()
+    return _engine_view(_engine_call(eng.send_held, case_id, message_id, _signed_in(request)))
+
+
+@app.post("/v2/engine/cases/{case_id}/messages/{message_id}/cancel")
+def engine_message_cancel(request: Request, case_id: str, message_id: str):
+    eng, _ = _engine()
+    return _engine_view(_engine_call(eng.cancel_message, case_id, message_id, _signed_in(request)))
+
+
+@app.post("/v2/engine/cases/{case_id}/messages/{message_id}/review")
+def engine_message_review(request: Request, case_id: str, message_id: str, body: MessageReview):
+    """An officer checks a follow-up the agent sent on its own: right or wrong."""
+    eng, _ = _engine()
+    return _engine_view(_engine_call(eng.review_message, case_id, message_id, _signed_in(request), body.verdict))
+
+
+@app.get("/v2/autonomy")
+def autonomy_view(since: Optional[str] = None):
+    """The mode, who set it, and every follow-up since `since` (default: today, PH time): sent,
+    held with reasons, cancelled, and today's sample for officers to check."""
+    import digest
+    eng, _ = _engine()
+    return digest.activity(eng, since)
+
+
+@app.post("/v2/autonomy")
+def autonomy_set(request: Request, body: AutonomySetting):
+    """Switch borrower follow-ups between manual (an officer sends each) and supervised."""
+    import digest
+    eng, _ = _engine()
+    if body.scope != "all" and not eng.exists(body.scope):
+        raise HTTPException(404, f"unknown case {body.scope!r}")
+    try:
+        eng.settings.set(body.scope, body.mode, _signed_in(request), body.why)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return digest.activity(eng, None)
 
 
 @app.get("/v2/engine/cases")

@@ -56,6 +56,18 @@ _Avoid_: Workflow, pipeline
 The part of the agent that reads one document and extracts its fields; the only place the model interprets evidence.
 _Avoid_: OCR, extractor, scanner
 
+**Borrower follow-up**:
+A message to the borrower about what to bring: the gap list after a visit, or a reminder for items still open. The only thing the agent may send on its own, and only when supervised.
+_Avoid_: Notification, SMS blast
+
+**Held message**:
+A borrower follow-up waiting for an officer to send or cancel it, with the reasons it was not sent on its own. Holding is the default; nothing is dropped.
+_Avoid_: Blocked message, failed message
+
+**Supervised mode**:
+The setting under which the agent sends a borrower follow-up without an officer confirming it, if every check passes; officers watch, check a daily sample and can switch it back to manual at any time. Manual is the default.
+_Avoid_: Autopilot, auto mode
+
 **Checklist item**:
 One requirement from the lending policy that a case must satisfy, such as proof of identity or farm tenure, each with its policy clause.
 _Avoid_: Requirement, document type

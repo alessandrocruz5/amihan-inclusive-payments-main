@@ -1,7 +1,7 @@
 ---
 type: plan
 kind: feature
-status: audited
+status: in-progress
 version: v1 (prompts 01–09); v2 = real SMS (prompt 10)
 repo: amihan-inclusive-payments-main
 delivery: local
@@ -192,3 +192,11 @@ Run locally or against a database: the temporary Vercel demo store has no office
 ## Log
 - 2026-12-02: drafted. Waiting on ADR 0004 (PR #6) and the open questions.
 - 2026-12-02: audited (PASS WITH CHANGES), 11 findings: 6 FIX, 5 NOTE, all applied. Split into v1 (prompts 01–09, test outbox) and v2 (prompt 10, real SMS).
+- 2026-12-02: v1 (prompts 01-09) built on `feature/l3-supervised-autonomy` before ADR 0004 was accepted, at the user's request; kept off `main` until it is. Open questions answered with the plan's defaults (1 a day, 3 reminders per visit, 08:00-19:00, 10% sample with at least one, any signed-in officer may switch, opt-out words stop/tigil/hunong/ayaw na, one wrong turns it off). Changes from the plan:
+  - **Reviews live on the Case timeline** (`message_reviewed` events), not a `message_reviews` table: they are logged with everything else and leave with the Case at retention, so the purge needed no change (F5 solved this way). Migration 0004 holds only `autonomy_settings`.
+  - **Scope is all Cases or one Case.** The app has no bank or branch field yet; per-branch switches wait for it.
+  - **Time-based holds are released by the reminder run** (sending hours and the daily limit); other holds wait for an officer.
+  - **Reminders follow only a gap list the borrower got**, and never stack on a message still waiting.
+  - **The officer acting is the signed-in account**, not a name typed into a field.
+  - **CLAUDE.md is unchanged.** The Hard rule 3 exception is added when the ADR is accepted.
+

@@ -97,6 +97,12 @@ class CaseMetrics(_Strict):
     output_tokens: int
     cost_usd: float
     unpriced_model_calls: int              # calls whose model has no price: their cost is not in cost_usd
+    # supervised autonomy (ADR 0004, proposed): borrower follow-ups leaving the app
+    follow_ups_sent_on_their_own: int = 0
+    follow_ups_sent_by_an_officer: int = 0
+    follow_ups_held: int = 0               # held at least once (then sent, cancelled or still waiting)
+    follow_ups_marked_wrong: int = 0
+    seconds_visit_to_first_follow_up: Optional[float] = None   # first documents to the first follow-up that left the app
     evidence: dict[str, tuple[int, ...]]   # metric -> event seqs it was computed from
 
 
@@ -237,7 +243,27 @@ def case_metrics(case_id: str, events: list[dict]) -> CaseMetrics:
         output_tokens=sum(c["payload"]["output_tokens"] for c in calls),
         cost_usd=round(sum(c["payload"]["cost_usd"] or 0 for c in calls), 6),
         unpriced_model_calls=sum(1 for c in calls if c["payload"]["cost_usd"] is None),
-        evidence={k: tuple(dict.fromkeys(v)) for k, v in ev.items()})
+        evidence={k: tuple(dict.fromkeys(v)) for k, v in ev.items()},
+        **_follow_ups(events, cite))
+
+
+def _follow_ups(events: list[dict], cite) -> dict:
+    sent = [e for e in events if e["kind"] == "message_sent"]
+    auto = [e for e in sent if e["payload"]["sent_by"] == "dispatcher"]
+    held = {e["payload"]["message_id"]: e["seq"] for e in events if e["kind"] == "message_held"}
+    wrong = [e for e in events if e["kind"] == "message_reviewed" and e["payload"]["verdict"] == "wrong"]
+    first_docs = next((e for e in events if e["kind"] == "documents_submitted"), None)
+    cite("follow_ups_sent_on_their_own", *[e["seq"] for e in auto])
+    cite("follow_ups_sent_by_an_officer", *[e["seq"] for e in sent if e not in auto])
+    cite("follow_ups_held", *held.values())
+    cite("follow_ups_marked_wrong", *[e["seq"] for e in wrong])
+    first = None
+    if sent and first_docs:
+        cite("seconds_visit_to_first_follow_up", first_docs["seq"], sent[0]["seq"])
+        first = _secs(first_docs["at"], sent[0]["at"])
+    return {"follow_ups_sent_on_their_own": len(auto), "follow_ups_sent_by_an_officer": len(sent) - len(auto),
+            "follow_ups_held": len(held), "follow_ups_marked_wrong": len(wrong),
+            "seconds_visit_to_first_follow_up": first}
 
 
 # ---------- pilot summary across cases ----------

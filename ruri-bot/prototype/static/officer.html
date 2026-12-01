@@ -55,6 +55,7 @@
   label.check { display:flex; gap:10px; align-items:flex-start; font-weight:600; margin:0 0 14px; cursor:pointer; font-size:15px; }
   label.check input { flex:none; margin:1px 0 0; }
   /* cash-flow evidence is not a sign of alteration: drawn neutral, in ink */
+  .translation { margin:8px 0 4px; padding:10px 12px; border-radius:10px; background:var(--paper-2); border:1px dashed var(--hair); color:var(--ink); }
   .flag.cashflow { border-color:var(--hair); background:var(--paper-2); }
   /* guided demo */
   #demo { margin-bottom:16px; }
@@ -846,10 +847,28 @@ function renderReplies() {
   current.replies.slice().reverse().forEach(x => {
     const rd = x.reading || { links: [], officer_reasons: [], needs_officer: false, interpreter: '?' };
     const d = el('div', null, 'reply' + (rd.needs_officer ? ' officer' : ''));
-    const head = el('div', x.reply_id + ' · visit ' + x.visit + ' · ' + x.at.replace('T', ' ').slice(0, 19) + ' · read by ' + rd.interpreter + ' ', 'note');
+    const head = el('div', x.reply_id + ' · visit ' + x.visit + ' · ' + x.at.replace('T', ' ').slice(0, 19) + ' · read by ' + rd.interpreter +
+      (x.input === 'voice' ? ' · spoken, then checked by the borrower' : '') + ' ', 'note');
     if (rd.needs_officer) head.appendChild(el('span', 'needs officer', 'pill more_info_requested'));
     d.appendChild(head);
     d.appendChild(highlighted(x.text, rd.links.map(l => l.span)));
+    // a translation for the officer: under the borrower's exact words, never instead of them (ADR 0005)
+    if (x.translation) {
+      const tr = el('div', null, 'translation');
+      tr.appendChild(el('div', 'Translation (' + (x.translation.target === 'en' ? 'English' : 'Filipino') + ', Claude, may be wrong) · asked by ' + x.translation.requested_by, 'note'));
+      tr.appendChild(el('div', x.translation.text));
+      d.appendChild(tr);
+    } else {
+      const b = el('button', 'Translate to English', 'alt small'); b.type = 'button';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies/' + encodeURIComponent(x.reply_id) + '/translate',
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'en' }) }));
+        } catch (e) { b.disabled = false; b.replaceWith(el('div', e.message, 'note')); }
+      };
+      d.appendChild(b);
+    }
     if (rd.links.length) {
       const ul = el('ul', null, 'cited');
       rd.links.forEach(l => {

@@ -212,3 +212,12 @@ Run locally or against a database: the temporary Vercel demo store has no office
   - **The officer acting is the signed-in account**, not a name typed into a field.
   - **CLAUDE.md is unchanged.** The Hard rule 3 exception is added when the ADR is accepted.
 - 2026-12-02: v2 extended with prompt 11, the Borrower view changes needed once real messages go out (R7, D9, D10, evals A17–A20): reminders in the chat, "Sent to your phone" marks, a way to stop messages, and the sending hours. In v1 the Borrower view is unchanged (D8).
+- 2026-12-02: on the fork, to stop waiting on the team (branch `feature/l3-v1-finish`):
+  - **Officer restyle merged in** (PR #7's branch), so the Agent activity tab has the new look.
+  - **Scheduled runs:** Vercel cron `/v2/cron/chaser` (08:05 and 14:00 PH) and `/v2/cron/digest` (07:00 PH), behind `CRON_SECRET` (fail closed). `autonomy.yaml` was added to the Vercel bundle; v1 had left it out.
+  - **Pilot metrics:** follow-up figures on the metrics tab and in the Sheets export (the CSV already had them).
+  - **Prompt 11 built against the test outbox:** reminders and "Sent to your phone (test)" notes, sending hours, and a Stop button that sends the borrower's own words through the opt-out check. The case view shows held messages only to a signed-in officer; everyone else gets the sent ones (D9).
+  - **CLAUDE.md:** carries the Hard rule 3 and human-gate exception, marked proposed and fork-only.
+  - **Engine clock:** case-log timestamps now come from it (real time by default), so the daily limits behave the same in tests on any date.
+  - **Still not done:** real SMS (prompt 10: needs compliance and the bank), switches per bank or branch (no such field yet), a supervisor role (the default answer lets any officer switch), and the MCP tool.
+

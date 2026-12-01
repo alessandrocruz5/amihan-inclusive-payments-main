@@ -1,11 +1,27 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"],
+  "regions": [
+    "sin1"
+  ],
   "functions": {
     "app.py": {
       "maxDuration": 120,
-      "includeFiles": "{static/**,samples/**,samples_20/**,policy_docs/**,policy.yaml,migrations/**}",
+      "includeFiles": "{static/**,samples/**,samples_20/**,policy_docs/**,policy.yaml,autonomy.yaml,migrations/**}",
       "excludeFiles": "{tests/**,.venv/**,.pytest_cache/**,**/__pycache__/**,.case_store/**,.env}"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/v2/cron/chaser",
+      "schedule": "5 0 * * *"
+    },
+    {
+      "path": "/v2/cron/chaser",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/v2/cron/digest",
+      "schedule": "0 23 * * *"
+    }
+  ]
 }

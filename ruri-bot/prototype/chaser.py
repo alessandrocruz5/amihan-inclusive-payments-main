@@ -11,6 +11,10 @@ once per Case per day, and the limits in autonomy.yaml still apply.
 """
 from __future__ import annotations
 
+import logging
+
+log = logging.getLogger("chaser")
+
 
 
 def run(eng) -> dict:
@@ -22,7 +26,7 @@ def run(eng) -> dict:
             if eng.queue_reminder(cid):
                 reminded += 1
         except Exception as e:  # one bad Case never stops the run
-            print(f"{cid}: skipped ({type(e).__name__})")
+            log.warning("chaser: %s skipped (%s)", cid, type(e).__name__)
     return {"released": released, "reminders_queued": reminded}
 
 

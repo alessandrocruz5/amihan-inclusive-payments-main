@@ -36,10 +36,10 @@ def test_signed_out_gets_401(server, method, path):
 
 
 def test_an_officer_sends_a_held_follow_up_in_their_own_name(server):
+    sign_in_officer(server)
     j = _open(server)
     m = j["outbox"][0]
     assert m["status"] == "held" and "manual_mode" in m["reasons"]
-    sign_in_officer(server)
     r = server.post(f"/v2/engine/cases/{j['engine_case_id']}/messages/{m['message_id']}/send")
     assert r.status_code == 200, r.text
     assert r.json()["outbox"][0]["sent_by"] == OFFICER_USER
@@ -78,3 +78,38 @@ def test_the_officer_screen_has_the_agent_activity_panel(server):
     page = server.get("/").text
     for marker in ('data-view="agent"', 'id="view-agent"', "/v2/autonomy", 'id="agentSample"'):
         assert marker in page, marker
+
+
+def test_signed_out_the_case_shows_only_follow_ups_sent_never_held_ones_or_why(server):
+    j = _open(server)                                   # manual: held
+    assert "outbox" not in j and j["follow_ups"] == []
+    sign_in_officer(server)
+    assert server.post(f"/v2/engine/cases/{j['engine_case_id']}/messages/M1/send").status_code == 200
+    server.cookies.clear()
+    j = server.get(f"/v2/engine/cases/{j['engine_case_id']}").json()
+    assert "outbox" not in j
+    [f] = j["follow_ups"]
+    assert set(f) == {"message_id", "kind", "visit", "text", "language", "sent_at", "channel"}  # no reasons, no sender
+
+
+@pytest.mark.parametrize("path", ["/v2/cron/chaser", "/v2/cron/digest"])
+def test_scheduled_runs_need_the_cron_secret_and_fail_closed_without_it(server, monkeypatch, path):
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    assert server.get(path).status_code == 503                       # not set: nobody can trigger it
+    monkeypatch.setenv("CRON_SECRET", "test-cron-secret")
+    assert server.get(path, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    r = server.get(path, headers={"Authorization": "Bearer test-cron-secret"})
+    assert r.status_code == 200, r.text
+
+
+def test_the_chaser_run_queues_a_reminder_for_a_follow_up_already_sent(server, monkeypatch):
+    from datetime import timedelta
+    sign_in_officer(server)
+    server.post("/v2/autonomy", json={"mode": "supervised"})
+    _open(server)
+    eng = app._engine()[0]
+    eng.clock = lambda: datetime(2026, 12, 3, 14, 0, tzinfo=PH_TZ)  # the next afternoon
+    monkeypatch.setenv("CRON_SECRET", "test-cron-secret")
+    r = server.get("/v2/cron/chaser", headers={"Authorization": "Bearer test-cron-secret"})
+    assert r.json()["reminders_queued"] == 1
+    assert server.get("/v2/autonomy?since=2026-12-03T00:00").json()["counts"]["sent_on_its_own"] == 1

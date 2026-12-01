@@ -177,3 +177,17 @@ details.presenter button.alt:hover { background:var(--ink); color:#fff; box-shad
 @media (max-width:560px) { .summary .sumrow > .listen span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); } }
 .summary, .summary.status { display:block; padding:0; gap:0; }
 .summary .chev { width:22px; height:22px; font-size:inherit; }
+
+/* talk to reply (chat plan v2): the mic sits beside the camera */
+.send .mic { flex:none; display:grid; place-items:center; width:56px; height:56px; padding:0; border-radius:50%;
+  background:var(--h-teal-050); color:var(--h-teal-800); font-size:24px; box-shadow:none; }
+.send .mic:hover { background:var(--h-teal-100); color:var(--h-teal-800); box-shadow:none; }
+.send .mic.on { background:var(--red-ink); color:#fff; animation:pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow:0 0 0 8px rgba(180,35,24,.18); } }
+@media (prefers-reduced-motion:reduce) { .send .mic.on { animation:none; } }
+.voicebox { margin:0 0 12px; padding:12px 14px; border-radius:12px; background:var(--amber-wash); border:1px solid #f0d29a; }
+.voicebox .note { margin:8px 0; color:#5e3300; }
+.voicestate { margin:0 0 8px; font-size:15px; font-weight:600; color:var(--h-teal-800); }
+@media (max-width:560px) { .send textarea { flex:1 1 calc(100% - 132px); } }
+@media (max-width:560px) { .send button.mic { width:56px; min-height:56px; } }
+.send button.mic { min-width:0; width:56px; }

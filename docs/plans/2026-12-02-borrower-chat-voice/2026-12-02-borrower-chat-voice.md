@@ -158,4 +158,14 @@ tags: [plan, borrower-view, voice, accessibility]
   - **Tap replies** sit above the text box. The sending-hours note and Stop sit under the chat.
   - **Listen:** reads bank messages and the summary aloud, using only voices the phone runs itself; it is hidden when there is no such voice for the language. The macOS test machine has local English voices but no Filipino one, so Listen showed for English messages and hid for Tagalog. Clause codes are skipped when reading.
   - **Tests:** B1–B5 and B10 in `tests/test_borrower_chat.py`; 351 pass. Reading aloud itself was checked in a browser.
+- 2026-12-02: v2 (prompts 04–06) built on `feature/borrower-chat-v2`, with ADR 0005 **proposed** (fork; not accepted by the team yet):
+  - **Research:** `docs/research/2026-12-voice-support.md`. Chrome's speech recognition sends audio to Google unless on-device recognition (`processLocally`) is available for the language. Google lists `fil-PH` and `ceb-PH`; nothing confirms Ilocano or Hiligaynon.
+  - **Talk to reply:**
+    - The mic sits beside the camera, for English, Filipino (Tagalog and Taglish) and Cebuano only.
+    - The first tap shows the test-voice box and says where the voice goes (on the phone, or the browser's speech service). It never starts recording without the tick.
+    - The words fill the reply box to check, and the borrower sends them.
+    - The server refuses a voice reply without the acknowledgement and logs `input: voice`.
+    - If recognition fails, the page says so plainly and typing still works.
+  - **Translation for officers:** "Translate to English" on each reply. It's officer-only (gated), masked before and after, logged as `reply_translated` (actor process), shown under the original as "Translation (Claude, may be wrong)", and kept out of the Borrower view's data. Offline it says it needs live mode and makes no call.
+  - **Tests:** B6–B9 in `tests/test_voice_and_translation.py`; 356 pass. In the browser, I checked the mic and the test-voice box at phone size, a spoken reply on the officer screen, and the offline Translate message. Recording itself wasn't started, as it would have asked this Mac for microphone access, and needs a real phone.
 

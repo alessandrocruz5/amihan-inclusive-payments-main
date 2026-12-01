@@ -766,6 +766,20 @@ def _engine_call(fn, *a, **kw):
         raise HTTPException(400, str(e))
 
 
+def _is_officer() -> bool:
+    try:
+        return bool(gate.officer_for_token(_OFFICER_ASKING.get()))
+    except Exception:  # the account store is down: treat as not an officer
+        return False
+
+
+def _replies_for(st) -> list:
+    """Translations are for officers only (ADR 0005): everyone else gets the replies without them."""
+    if _is_officer():
+        return list(st.replies)
+    return [{k: v for k, v in r.items() if k != "translation"} for r in st.replies]
+
+
 def _follow_ups_for(st) -> dict:
     """The outbox for an officer; for anyone else only what reached the borrower (ADR 0004, D9):
     never a held message or the reason it was held (reasons such as an open flag are officer-only)."""
@@ -807,7 +821,7 @@ def _engine_view(st) -> JSONResponse:
     return _guard(payload, officer={"officer_decision": st.officer_decision,
                                     "officer_actions": list(st.officer_actions), "open_request": st.open_request,
                                     "application": st.application, **_follow_ups_for(st),
-                                    "replies": list(st.replies), "replies_for_officer": st.replies_for_officer,
+                                    "replies": _replies_for(st), "replies_for_officer": st.replies_for_officer,
                                     "metrics": eng.metrics(st.case_id).model_dump(mode="json")})
 
 
@@ -827,6 +841,12 @@ class OfficerViewRequest(BaseModel):
 class BorrowerReplyRequest(BaseModel):
     text: str
     channel: Literal["chat", "sms"] = "chat"
+    input: Literal["text", "voice"] = "text"   # spoken, then checked by the borrower before sending (ADR 0005)
+    synthetic_ack: bool = False                # required for a voice reply: test voices only (Hard rule 10)
+
+
+class TranslateRequest(BaseModel):
+    target: Literal["en", "tl"] = "en"
 
 
 class OfficerDecisionRequest(BaseModel):
@@ -1005,8 +1025,24 @@ def engine_reply(request: Request, case_id: str, body: BorrowerReplyRequest):
     """A borrower's chat reply: logged as written, read against the case's current file and answered
     with citations. Documents still come in through /documents; a reply changes no status."""
     eng, _ = _engine()
+    if body.input == "voice" and not body.synthetic_ack:
+        raise HTTPException(400, "Tick \"these are synthetic test voices only\" before speaking a reply. "
+                                 "Real borrowers' voices need compliance approval first.")
     return _engine_view(with_live_budget(request, _engine_call, eng.record_borrower_reply, case_id, body.text,
-                                         channel=body.channel))
+                                         channel=body.channel, input=body.input))
+
+
+@app.post("/v2/engine/cases/{case_id}/replies/{reply_id}/translate")
+def engine_reply_translate(request: Request, case_id: str, reply_id: str, body: TranslateRequest):
+    """Officer-only (gate.py): a translation of one borrower reply, shown under their exact words."""
+    import translate
+    eng, _ = _engine()
+    try:
+        st = with_live_budget(request, _engine_call, eng.translate_reply, case_id, reply_id,
+                              _signed_in(request), body.target)
+    except translate.TranslationUnavailable as e:
+        raise HTTPException(503, str(e))
+    return _engine_view(st)
 
 
 @app.post("/v2/engine/cases/{case_id}/officer-decision")

@@ -41,7 +41,7 @@ def test_b4_b5_listen_uses_only_voices_on_the_phone_and_hides_without_one(client
     page = _page(client)
     assert "speechSynthesis" in page and "v.localService" in page          # on-phone voices only: nothing sent to be spoken
     assert re.search(r"btn\.hidden = !v;", page)                           # no voice for the language: no button
-    assert "SpeechRecognition" not in page and "getUserMedia" not in page  # v1 never listens to the borrower
+    assert "getUserMedia" not in page  # the page never records raw audio; talk-to-reply (v2) is tested in test_voice_and_translation.py
     for lang in ("en: ['en']", "tl: ['fil', 'tl']", "ceb: ['ceb']", "ilo: ['ilo']", "hil: ['hil']"):
         assert lang in page, lang
     for word in ("listen: 'Listen'", "listen: 'Pakinggan'", "listen: 'Paminawa'"):

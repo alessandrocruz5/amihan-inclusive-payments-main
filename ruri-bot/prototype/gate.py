@@ -39,7 +39,7 @@ OFFICER_PAGES = {"/", "/static/officer.html"}
 # Officer-only API: the queue, all-Case metrics and policy routes, and per-Case officer actions.
 # A Case's own read and the borrower's create, upload and reply routes stay open.
 OFFICER_CASE_RE = re.compile(r"/v2/engine/cases/[^/]+/(officer-view|officer-decision|metrics|events|policy-search"
-                             r"|messages/[^/]+/(send|cancel|review))")
+                             r"|messages/[^/]+/(send|cancel|review)|replies/[^/]+/translate)")
 
 router = APIRouter()
 _LOCAL_SECRET = secrets.token_urlsafe(32)  # used only off Vercel, when SESSION_SECRET is not set

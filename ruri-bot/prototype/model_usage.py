@@ -44,7 +44,8 @@ TOKEN_FIELDS = ("input_tokens", "output_tokens", "cache_creation_input_tokens", 
 CALLS = {"read_document_v1": ("process", "app.read_live"),
          "read_document": ("process", "process.read_live"),
          "rewrite_borrower_message": ("solution", "solution.claude_rewrite"),
-         "interpret_reply": ("process", "replies.claude_read")}
+         "interpret_reply": ("process", "replies.claude_read"),
+         "translate_reply": ("process", "translate.claude_translate")}
 
 
 def prices() -> dict[str, dict[str, Any]]:

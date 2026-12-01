@@ -100,7 +100,9 @@ EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "ch
                "borrower_reply", "reply_interpreted", "plan", "plan_outcome", "officer_search", "model_call",
                "live_call_refused", "application_received",
                # supervised autonomy (ADR 0004, proposed): a borrower follow-up's way out of the app
-               "message_queued", "message_sent", "message_held", "message_cancelled", "message_reviewed")
+               "message_queued", "message_sent", "message_held", "message_cancelled", "message_reviewed",
+               # ADR 0005 (proposed): an officer asked for a translation of a borrower's reply
+               "reply_translated")
 MODEL_CALL_KEYS = {"call", "model", *model_usage.TOKEN_FIELDS, "cost_usd"}  # tokens and estimated cost only
 REFUSAL_KEYS = {"call", "reason", "calls_needed", "detail"}  # which call, why, how many: no names or files
 PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
@@ -122,6 +124,8 @@ SEND_FAILED = "send_failed"
 OFFICER_SEARCH_KEYS = {"officer", "query", "corpus_sha256", "hits"}
 BORROWER_KINDS = ("documents_submitted", "borrower_reply", "application_received")  # the only kinds actor "borrower" may write
 BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
+REPLY_INPUTS = ("text", "voice")  # typed, or spoken and checked by the borrower before sending (ADR 0005)
+REPLY_TRANSLATED_KEYS = {"reply_id", "target", "text", "requested_by", "translator"}
 APPLICATION_KEYS = {"text", "channel", "language"}  # the borrower's own application message, as written
 OPENED_VIA = ("officer_screen", "borrower_chat")
 REPLY_ANSWER_SOURCE = "replies.answer"
@@ -542,8 +546,18 @@ class CaseEngine:
                 raise DecisionGuardError(f"application_received payload must be {sorted(APPLICATION_KEYS)}, "
                                          f"text 1-{replies.MAX_REPLY} chars, channel chat or sms")
             return
+        if kind == "reply_translated":
+            # A translation of the borrower's own words for an officer: checked for shape, not wording
+            # (it may repeat what the borrower said), and never read for facts (ADR 0005).
+            if set(payload) != REPLY_TRANSLATED_KEYS or actor != "process" or not isinstance(payload["text"], str) \
+                    or masking.has_unmasked_number(payload["text"]):
+                raise DecisionGuardError(f"reply_translated payload must be {sorted(REPLY_TRANSLATED_KEYS)}, masked, by process")
+            return
         if kind == "borrower_reply":
             # The borrower's own words, kept exactly as written: checked for shape, not wording.
+            if payload.get("input", "text") not in REPLY_INPUTS:
+                raise DecisionGuardError(f"borrower_reply input must be one of {REPLY_INPUTS}")
+            payload = {k: v for k, v in payload.items() if k != "input"}
             if set(payload) != BORROWER_REPLY_KEYS or not isinstance(payload["text"], str) \
                     or not 0 < len(payload["text"]) <= replies.MAX_REPLY:
                 raise DecisionGuardError(f"borrower_reply payload must be {sorted(BORROWER_REPLY_KEYS)}, text 1-{replies.MAX_REPLY} chars")
@@ -1145,12 +1159,15 @@ class CaseEngine:
 
     @_operation_method
     def record_borrower_reply(self, case_id: str, text: str, channel: str = "chat",
-                              live: Optional[Callable[[str, list[str]], list[dict]]] = None) -> CaseState:
+                              live: Optional[Callable[[str, list[str]], list[dict]]] = None,
+                              input: str = "text") -> CaseState:
         """A borrower's chat reply: logged as written, read against the current file, answered with
         citations. It changes no document, status or loan file; anything the agent cannot answer
         from policy is marked for a loan officer. `live(text, keys)` overrides the live reader (tests)."""
         if channel not in ("chat", "sms"):
             raise ValueError("channel must be chat or sms")
+        if input not in REPLY_INPUTS:
+            raise ValueError(f"input must be one of {REPLY_INPUTS}")
         # Hard rule 9: an ID or account number keeps only its last 4 digits before it is logged or read
         text = masking.mask_numbers((text or "").strip())
         with self._lock, contextlib.ExitStack() as metered:
@@ -1171,7 +1188,7 @@ class CaseEngine:
             ans = replies.answer(reading, last.loan_file["case_id"], st.applicant, language, outstanding, on_file,
                                  closed=closed)
             self._append(case_id, last.visit, "borrower", "borrower_reply", f"borrower.{channel}", [],
-                         {"reply_id": reply_id, "text": text, "channel": channel})
+                         {"reply_id": reply_id, "text": text, "channel": channel, "input": input})
             self._append(case_id, last.visit, "planner", "plan", "planner.plan_reply", _plan_citations(plan, intake),
                          plan.model_dump(mode="json"))
             self._append(case_id, last.visit, "process", "reply_interpreted", f"replies.interpret[{reading.interpreter}]",
@@ -1185,6 +1202,26 @@ class CaseEngine:
             outcome = self._search_for_needs(case_id, last.visit, outcome, items)
             self._append(case_id, last.visit, "planner", "plan_outcome", "planner.review_reply",
                          _outcome_citations(plan, outcome, intake), outcome.model_dump(mode="json"))
+        return self.get(case_id)
+
+    @_operation_method
+    def translate_reply(self, case_id: str, reply_id: str, officer: str, target: str = "en",
+                        live: Optional[Callable[[str, str], str]] = None) -> CaseState:
+        """An officer asks for a translation of one borrower reply (ADR 0005, proposed). The model
+        call and its result go on the Case timeline; the borrower's words stay the record."""
+        import translate
+        officer = _officer_name(officer)
+        with self._lock, contextlib.ExitStack() as metered:
+            st = self.get(case_id)
+            r = next((x for x in st.replies if x["reply_id"] == reply_id), None)
+            if r is None:
+                raise KeyError(f"no reply {reply_id!r} on case {case_id}")
+            metered.enter_context(self._metered(case_id, r["visit"]))
+            text = translate.translate(r["text"], target, st.message_mode, live=live)
+            self._append(case_id, r["visit"], "process", "reply_translated",
+                         f"translate.{'claude_translate' if live is None else 'test'}", [],
+                         {"reply_id": reply_id, "target": target, "text": text, "requested_by": officer,
+                          "translator": "live:test" if live is not None else "claude"})
         return self.get(case_id)
 
     def _recorded_shas(self, case_id) -> dict[str, str]:
@@ -1258,7 +1295,13 @@ class CaseEngine:
             elif e.kind == "application_received":
                 application = {**e.payload, "at": e.at, "seq": e.seq}
             elif e.kind == "borrower_reply":
-                reply_log.append({**e.payload, "visit": e.visit, "at": e.at, "seq": e.seq, "reading": None, "answer": None})
+                reply_log.append({"input": "text", **e.payload, "visit": e.visit, "at": e.at, "seq": e.seq,
+                                  "reading": None, "answer": None, "translation": None})
+            elif e.kind == "reply_translated":
+                for r in reply_log:
+                    if r["reply_id"] == e.payload["reply_id"]:
+                        r["translation"] = {"target": e.payload["target"], "text": e.payload["text"],
+                                            "requested_by": e.payload["requested_by"], "at": e.at}
             elif e.kind == "reply_interpreted":
                 if reply_log:
                     reply_log[-1]["reading"] = e.payload

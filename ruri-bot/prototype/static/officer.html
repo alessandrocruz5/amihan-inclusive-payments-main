@@ -117,6 +117,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     <button role="tab" data-view="officer" aria-selected="true">Cases</button>
     <button role="tab" data-view="audit" aria-selected="false">Case timeline</button>
     <button role="tab" data-view="metrics" aria-selected="false">Pilot metrics</button>
+    <button role="tab" data-view="agent" aria-selected="false">Agent activity</button>
     <button role="tab" data-view="v1" aria-selected="false">Quick gap list (v1)</button>
   </nav>
 
@@ -259,6 +260,35 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     </section>
   </section>
 
+  <!-- supervised autonomy (ADR 0004, proposed): borrower follow-ups leaving the app -->
+  <section id="view-agent" hidden>
+    <section class="sheet">
+      <div class="row top between">
+        <h2 style="margin:0">Borrower follow-ups</h2>
+        <button id="agentRefresh" class="alt small" type="button">Refresh</button>
+      </div>
+      <p class="note">Gap-list messages and reminders on their way to borrowers. In <b>manual</b> mode an officer sends each one. In <b>supervised</b> mode the agent sends one on its own only when every check passes (approved template, cited items, nothing waiting for an officer, limits and sending hours); anything else waits here. Approve and decline are never the agent's. v1 sends to a test outbox only: no borrower is contacted.</p>
+      <div class="row top" id="agentMode" role="group" aria-label="Follow-up mode for all cases">
+        <span id="agentModeNow" class="note"></span>
+        <button id="agentManual" class="alt small" type="button">Set manual</button>
+        <button id="agentSupervised" class="alt small" type="button">Set supervised</button>
+      </div>
+      <div class="tiles" id="agentTiles"></div>
+    </section>
+    <section class="sheet">
+      <h2>Today's sample to check</h2>
+      <p class="note">Messages the agent sent on its own, picked by a fixed rule (10%, at least one a day). Mark each right or wrong. One marked wrong puts follow-ups back to manual for every case.</p>
+      <div id="agentSample"></div>
+    </section>
+    <section class="sheet">
+      <h2>All follow-ups today</h2>
+      <div class="tablewrap"><table><thead><tr><th>Case</th><th>Message</th><th>Status</th><th>Why held</th><th></th></tr></thead>
+        <tbody id="agentRows"><tr><td colspan="5" class="note">Loading...</td></tr></tbody></table></div>
+      <details style="margin-top:12px"><summary>Who changed the mode</summary><ul class="cited" id="agentLog"></ul></details>
+    </section>
+    <div id="agentErr" class="err" role="alert"></div>
+  </section>
+
   <!-- pilot metrics: every case on this server -->
   <section id="view-metrics" hidden>
     <section class="sheet">
@@ -329,12 +359,71 @@ let activeView = 'officer';
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   activeView = b.dataset.view;
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-  ['officer', 'audit', 'metrics', 'v1'].forEach(v => $('view-' + v).hidden = v !== activeView);
-  $('picker').hidden = activeView === 'v1' || activeView === 'metrics';
+  ['officer', 'audit', 'metrics', 'v1', 'agent'].forEach(v => $('view-' + v).hidden = v !== activeView);
+  $('picker').hidden = activeView === 'v1' || activeView === 'metrics' || activeView === 'agent';
   if (activeView === 'officer') { if (!$('queue').dataset.loaded) loadQueue(); loadSessions(); logOfficerView(); }
   if (activeView === 'audit') loadAudit();
   if (activeView === 'metrics') loadMetrics();
+  if (activeView === 'agent') loadAgent();
 });
+
+// ---------- agent activity: borrower follow-ups (ADR 0004, proposed) ----------
+async function agentPost(url, body) {
+  $('agentErr').textContent = '';
+  try { await getJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
+  catch (e) { $('agentErr').textContent = e.message; }
+  loadAgent();
+}
+function msgUrl(r, act) { return '/v2/engine/cases/' + encodeURIComponent(r.case_id) + '/messages/' + encodeURIComponent(r.message_id) + '/' + act; }
+function smallBtn(label, onclick, cls) { const b = el('button', label, 'small ' + (cls || 'alt')); b.type = 'button'; b.onclick = onclick; return b; }
+async function loadAgent() {
+  let a;
+  try { a = await getJSON('/v2/autonomy'); } catch (e) { $('agentErr').textContent = e.message; return; }
+  $('agentModeNow').textContent = 'Mode for all cases: ' + a.mode + (a.forced_manual ? ' (forced by AUTONOMY_DISABLED)' : '') + '.';
+  $('agentManual').disabled = a.mode === 'manual'; $('agentSupervised').disabled = a.mode === 'supervised' || a.forced_manual;
+  const c = a.counts, tiles = $('agentTiles'); tiles.replaceChildren();
+  [[c.sent_on_its_own, 'sent on their own'], [c.sent_by_an_officer, 'sent by an officer'], [c.held, 'waiting for an officer'],
+   [c.cancelled, 'cancelled'], [c.sample_checked + ' / ' + c.in_sample, 'sample checked'], [c.marked_wrong, 'marked wrong']]
+    .forEach(([v, l]) => { const t = el('div', null, 'tile'); t.appendChild(el('div', String(v), 'v')); t.appendChild(el('div', l, 'l')); tiles.appendChild(t); });
+  const sample = $('agentSample'); sample.replaceChildren();
+  const todo = a.messages.filter(r => r.in_sample);
+  if (!todo.length) sample.appendChild(el('p', 'Nothing to check: no message was sent on its own today.', 'note'));
+  todo.forEach(r => {
+    const d = el('div', null, 'reply');
+    d.appendChild(el('div', r.case_id + ' · ' + r.message_id + ' · ' + r.kind.replace('_', ' ') + ' · sent ' + (r.sent_at || '').replace('T', ' ').slice(0, 16), 'note'));
+    d.appendChild(el('pre', r.text));
+    if (r.review) d.appendChild(el('p', 'Checked by ' + r.review.officer + ': ' + r.review.verdict, 'note'));
+    else {
+      const row = el('div', null, 'row');
+      row.appendChild(smallBtn('Right', () => agentPost(msgUrl(r, 'review'), { verdict: 'right' })));
+      row.appendChild(smallBtn('Wrong', () => { if (confirm('Mark this message wrong? Follow-ups go back to manual for every case.')) agentPost(msgUrl(r, 'review'), { verdict: 'wrong' }); }));
+      d.appendChild(row);
+    }
+    sample.appendChild(d);
+  });
+  const tb = $('agentRows'); tb.replaceChildren();
+  if (!a.messages.length) { const tr = el('tr'); const td = cell(tr, 'No follow-ups today.', 'note'); td.colSpan = 5; tb.appendChild(tr); }
+  a.messages.forEach(r => {
+    const tr = el('tr'); cell(tr, r.case_id + ' · ' + r.applicant);
+    const m = el('td'); const det = el('details'); det.appendChild(el('summary', r.message_id + ' · ' + r.kind.replace('_', ' ') + ' · visit ' + r.visit));
+    det.appendChild(el('pre', r.text)); m.appendChild(det); tr.appendChild(m);
+    cell(tr, r.status === 'sent' ? 'sent by ' + (r.auto ? 'the agent' : r.sent_by) : r.status);
+    cell(tr, r.reasons.map(x => x.text).join('; '));
+    const act = el('td');
+    if (r.status === 'held') {
+      act.appendChild(smallBtn('Send', () => agentPost(msgUrl(r, 'send')), ''));
+      act.appendChild(document.createTextNode(' '));
+      act.appendChild(smallBtn('Cancel', () => agentPost(msgUrl(r, 'cancel'))));
+    }
+    tr.appendChild(act); tb.appendChild(tr);
+  });
+  const log = $('agentLog'); log.replaceChildren();
+  if (!a.settings.length) log.appendChild(el('li', 'Never changed: every case is manual (the default).'));
+  a.settings.forEach(e => log.appendChild(el('li', e.at.replace('T', ' ') + ' · ' + e.officer + ' set ' + e.scope + ' to ' + e.mode + (e.why ? ' (' + e.why + ')' : ''))));
+}
+$('agentRefresh').onclick = loadAgent;
+$('agentManual').onclick = () => agentPost('/v2/autonomy', { mode: 'manual', why: 'set on the officer screen' });
+$('agentSupervised').onclick = () => { if (confirm('Let the agent send gap lists and reminders on its own when every check passes?')) agentPost('/v2/autonomy', { mode: 'supervised', why: 'set on the officer screen' }); };
 
 // ---------- status banner ----------
 statusBanner(s => {

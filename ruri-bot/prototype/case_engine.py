@@ -74,6 +74,7 @@ from pydantic import BaseModel, ConfigDict
 import time
 
 import lookup
+import masking
 import metrics as metrics_mod
 import model_usage
 import planner
@@ -500,6 +501,8 @@ class CaseEngine:
                     or not 0 < len(payload["query"]) <= 500:
                 raise DecisionGuardError(f"officer_search payload must be {sorted(OFFICER_SEARCH_KEYS)}, query 1-500 chars")
             return
+        if kind in ("application_received", "borrower_reply") and masking.has_unmasked_number(str(payload.get("text", ""))):
+            raise DecisionGuardError(f"{kind} text holds an ID or account number that was not masked (Hard rule 9)")
         if kind == "application_received":
             # The borrower's own words when they apply: checked for shape, not wording (like a reply).
             if set(payload) != APPLICATION_KEYS or not isinstance(payload["text"], str)                     or not 0 < len(payload["text"]) <= replies.MAX_REPLY or payload["channel"] not in ("chat", "sms"):
@@ -781,7 +784,7 @@ class CaseEngine:
         if language is not None and language not in solution.LANG_NAMES:
             raise ValueError(f"unsupported language {language!r}")
         if application_text is not None:
-            application_text = application_text.strip()
+            application_text = masking.mask_numbers(application_text.strip())  # Hard rule 9
             if not 0 < len(application_text) <= replies.MAX_REPLY:
                 raise ValueError(f"the application message must be 1-{replies.MAX_REPLY} characters")
         opened_via = "borrower_chat" if application_text is not None else "officer_screen"
@@ -964,7 +967,8 @@ class CaseEngine:
         from policy is marked for a loan officer. `live(text, keys)` overrides the live reader (tests)."""
         if channel not in ("chat", "sms"):
             raise ValueError("channel must be chat or sms")
-        text = (text or "").strip()
+        # Hard rule 9: an ID or account number keeps only its last 4 digits before it is logged or read
+        text = masking.mask_numbers((text or "").strip())
         with self._lock, contextlib.ExitStack() as metered:
             t0 = time.perf_counter()
             st = self.get(case_id)

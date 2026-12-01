@@ -324,10 +324,24 @@ class FileCaseStore:
             try:
                 if self._created_at(case_id) >= cutoff:
                     continue
+                d = self._dir(case_id)
                 with self._locked(case_id):  # waits for an append in progress
-                    shutil.rmtree(self._dir(case_id))
+                    # Delete the Case timeline first, so the Case is gone (exists() is False and
+                    # appends are refused) while the lock is still held. Everything but the open
+                    # lock file goes here: Windows cannot delete a file that is still open.
+                    self._log(case_id).unlink()
+                    for p in d.iterdir():
+                        if p.name == ".lock":
+                            continue
+                        if p.is_dir():
+                            shutil.rmtree(p)
+                        else:
+                            p.unlink()
             except (OSError, KeyError):
                 continue  # gone already, or unreadable: try again next time
+            # The lock is released and its file closed, so the folder can go now. A leftover
+            # folder holding only .lock is not a Case (no events.jsonl); a later run removes it.
+            shutil.rmtree(d, ignore_errors=True)
             purged.append(case_id)
         return purged
 

@@ -246,9 +246,9 @@ Status on 2026-11-30 (Windows, offline):
    received from Higala.
 3. **BSP circulars.** None are loaded, so policy search covers the synthetic manual only.
 4. **Ilocano and Hiligaynon offline templates.** These borrowers get Tagalog offline.
-5. **Windows retention purge.** `FileCaseStore.purge_created_before` deletes the Case folder while
-   its lock file is open. Windows refuses this, so the Case is skipped. This affects local Windows
-   runs only; Vercel runs Linux with Postgres.
+5. **Windows retention purge (fixed 2026-12-01).** `FileCaseStore.purge_created_before` used to
+   delete the Case folder while its lock file was open, which Windows refuses. It now deletes the
+   Case's contents under the lock and removes the folder after the lock is released.
 6. **Vercel.** For lasting Cases the app needs `DATABASE_URL` (Neon) plus
    `python pg_store.py migrate`, and `DEMO_PASSWORD`. For an offline walkthrough without a database,
    `DEMO_EPHEMERAL_STORE=1` keeps Cases in the instance's temp folder and opens five synthetic

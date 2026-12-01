@@ -14,7 +14,9 @@ DEMO_OFFLINE=1 .venv/bin/python -m pytest -q
 
 Pass: all tests pass. Postgres-backed tests need `TEST_DATABASE_URL` or the embedded `pgserver` package.
 
-Last full run (Windows, Python 3.12): 181 passed, 3 failed, 43 errors. The failures and errors have not been investigated yet, so this is currently a **fail**.
+Last full run (2026-12-01, Windows, Python 3.12): 257 passed, 0 failed, 0 errors: a **pass**.
+
+Windows note: the `anthropic` SDK has file paths longer than 260 characters. Inside this repo's `.venv` they are never written unless Windows long paths are enabled (`LongPathsEnabled = 1`), and the imports fail with `ModuleNotFoundError`. Until then, use a venv at a short path, for example `%USERPROFILE%\.venvs\ruribot`.
 
 ## 2. Offline check scripts
 

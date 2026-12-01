@@ -14,7 +14,9 @@ DEMO_OFFLINE=1 .venv/bin/python -m pytest -q
 
 Pass: all tests pass. Postgres-backed tests need `TEST_DATABASE_URL` or the embedded `pgserver` package.
 
-Last full run (2026-12-01, Windows, Python 3.12): 257 passed, 0 failed, 0 errors: a **pass**.
+Last full run (2026-12-02, CI on Linux, Python 3.12, Postgres 16): **274 passed, 0 failed, 0 skipped: a pass.** CI fails the run if any test is skipped, so every Postgres test runs there.
+
+Earlier Windows run (2026-12-01, before officer sign-in): 257 passed, 0 failed, 0 errors.
 
 Windows note: the `anthropic` SDK has file paths longer than 260 characters. Inside this repo's `.venv` they are never written unless Windows long paths are enabled (`LongPathsEnabled = 1`), and the imports fail with `ModuleNotFoundError`. Until then, use a venv at a short path, for example `%USERPROFILE%\.venvs\ruribot`.
 
@@ -34,14 +36,17 @@ Each script prints `PASS` or `FAIL` and exits non-zero on failure.
 | `check_metrics.py` | Per-case and pilot metrics | Durations and counts match hand-built logs; missing figures are empty, not guessed |
 | `check_recommendations.py` | Review recommendations | Income rule is framed as a review prompt; approve and decline need officer confirmation |
 | `check_application.py` | Borrower starts a case in chat | The application is logged as written; the loop runs; officer flow unchanged |
+| `check_sheets.py` | Pilot metrics as Google Sheets values | One row per Case, process figures only, formula-safe, equal to the CSV |
+
+`check_case_engine.py` and `check_sheets.py` create a throwaway officer account for their run, because the routes they test are officer-only.
 
 Run them all:
 
 ```bash
-for f in check_lookup check_process check_solution check_case_engine check_planner check_policy_search check_replies check_metrics check_recommendations check_application; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
+for f in check_lookup check_process check_solution check_case_engine check_planner check_policy_search check_replies check_metrics check_recommendations check_application check_sheets; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
 ```
 
-Last run (Windows, Python 3.12, today): all 10 passed.
+Last run: CI (2026-12-02) runs the first 9 on the file store and on Postgres; all pass. `check_application.py` and `check_sheets.py` pass locally (Windows).
 
 ## 3. Server checks
 
@@ -55,10 +60,13 @@ Then, in another terminal:
 
 ```bash
 .venv/bin/python check_samples.py http://127.0.0.1:8000   # v1: six-document demo, must match samples/expected.json
-.venv/bin/python check_v2_api.py http://127.0.0.1:8000    # v2: 20 cases, 7 follow-up visits, uploads, queue and guards
+OFFICER_PASSWORD=... .venv/bin/python check_v2_api.py http://127.0.0.1:8000 --officer demo.officer
+# v2: 20 cases, 7 follow-up visits, uploads, queue and guards; signs in first, because the queue is officer-only
 ```
 
-Pass: both print `PASS`. Not run in the last session, because no server was running.
+Create the officer once with `.venv/bin/python officers.py add demo.officer` (see [docs/officer-accounts.md](docs/officer-accounts.md)).
+
+Pass: both print `PASS`. Last run: CI (2026-12-02), on the file store and on Postgres; both pass.
 
 ## 4. Live mode (manual, costs money)
 
@@ -66,6 +74,5 @@ Only with `ANTHROPIC_API_KEY` set, and never on a public preview. Not automated.
 
 ## Known gaps
 
-- Test-suite failures listed in section 1 are open.
 - Borrower chat replies and borrower-started applications do not require the synthetic-data acknowledgement, so typed text goes to the model in live mode.
 - No eval covers real documents; all data is synthetic.

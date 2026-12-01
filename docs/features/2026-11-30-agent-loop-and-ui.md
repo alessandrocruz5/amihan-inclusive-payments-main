@@ -228,10 +228,11 @@ python -m pytest -q
 | Sheets export | `check_sheets.py` |
 | Screens (borrower view holds no officer-only content) | `tests/test_screens.py` |
 
-Status on 2026-11-30 (Windows, offline):
-- All 12 check suites pass.
-- pytest: 169 passed, 55 skipped (Postgres), 3 failed. The 3 failures are the Windows-only purge
-  issue under Known gaps.
+Status on 2026-12-02 (CI, Linux, file store and Postgres):
+- All check scripts pass, and both server checks pass.
+- pytest: 274 passed, 0 failed, 0 skipped.
+- Since this feature shipped, officer screens and officer-only routes need an officer sign-in
+  (ADR 0003, `docs/officer-accounts.md`). The Borrower view is open.
 
 ## Known gaps
 
@@ -249,7 +250,7 @@ Status on 2026-11-30 (Windows, offline):
 5. **Windows retention purge (fixed 2026-12-01).** `FileCaseStore.purge_created_before` used to
    delete the Case folder while its lock file was open, which Windows refuses. It now deletes the
    Case's contents under the lock and removes the folder after the lock is released.
-6. **Vercel.** For lasting Cases the app needs `DATABASE_URL` (Neon) plus
-   `python pg_store.py migrate`, and `DEMO_PASSWORD`. For an offline walkthrough without a database,
-   `DEMO_EPHEMERAL_STORE=1` keeps Cases in the instance's temp folder and opens five synthetic
-   Cases on start; they reset when the instance restarts. See the README Deploy section.
+6. **Vercel (done 2026-12-02).** The live site uses Neon (`DATABASE_URL`, migrations 0001 to 0003)
+   and officer sign-in (`SESSION_SECRET`, accounts in the `officers` table). Cases persist and their
+   timelines verify. `DEMO_EPHEMERAL_STORE=1` still gives an offline walkthrough without a database,
+   but officers cannot sign in in that mode. See the README Deploy section.

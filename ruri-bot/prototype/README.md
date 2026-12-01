@@ -54,8 +54,23 @@ DEMO_OFFLINE=1 .venv/bin/uvicorn app:app --port 8000
 ANTHROPIC_API_KEY=... .venv/bin/uvicorn app:app --port 8000
 ```
 
-Open http://127.0.0.1:8000. Locally, with no `DEMO_PASSWORD` and no `VERCEL_ENV`, there is no
-sign-in, Cases are kept as files in `.case_store/`, and caps use an in-process counter.
+Create a local officer account once, then open http://127.0.0.1:8000 and sign in:
+
+```bash
+.venv/bin/python officers.py add demo.officer     # asks for a password (12+ characters)
+```
+
+The Borrower view (`/borrower`) needs no sign-in. Locally, without `DATABASE_URL`, accounts are kept
+in `.case_store/officers.json`, Cases as files in `.case_store/`, and caps use an in-process counter.
+Accounts, password resets and troubleshooting: [docs/officer-accounts.md](../../docs/officer-accounts.md).
+
+## Sign-in
+
+Loan officers sign in with their own accounts (ADR 0003). The officer screen, the queue, the Case
+list, metrics, policy search, and each Case's officer view, officer decision, timeline and metrics
+need a signed-in officer. The simulated Borrower view and the borrower's own routes (open a Case,
+upload, reply, read the Case) are open. Manage accounts with `officers.py`
+(`add`, `passwd`, `disable`, `enable`, `list`).
 
 ## Tests and checks
 
@@ -65,7 +80,7 @@ for f in check_lookup check_process check_case_engine check_planner check_policy
          check_replies check_solution check_metrics check_recommendations check_application check_sheets; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
 # with a server running:
 .venv/bin/python check_samples.py http://127.0.0.1:8000
-.venv/bin/python check_v2_api.py http://127.0.0.1:8000
+OFFICER_PASSWORD=... .venv/bin/python check_v2_api.py http://127.0.0.1:8000 --officer demo.officer
 ```
 
 The check scripts are the definition-of-done harness: 18/20 Loan files correct, every altered
@@ -78,7 +93,7 @@ Every setting is listed, by name only, in `.env.example`. The ones that matter i
 
 | Setting | Purpose |
 |---|---|
-| `DEMO_PASSWORD` | Shared sign-in password. Rotating it signs everyone out. Required on Vercel |
+| `SESSION_SECRET` | Random 32+ character secret that signs officer sessions. Rotating it signs every officer out. Required on Vercel: without it officer sign-in fails closed |
 | `DATABASE_URL` | Neon Postgres. Required on Vercel: without it the app refuses Case routes (503) rather than lose Cases |
 | `DEMO_EPHEMERAL_STORE` | `1` = offline demo on Vercel without a database: Cases live in the instance's temp folder, reset on restart, and five synthetic Cases (C01, C07, C10, C13, C19) are opened on start. Ignored when `DATABASE_URL` or `ANTHROPIC_API_KEY` is set |
 | `IP_HASH_SALT` | Random secret for hashing client IPs in the caps. Required on Vercel when a live call is needed |
@@ -112,11 +127,12 @@ Console spend limit is the hard backstop if the app's caps ever fail.
    `DATABASE_URL=<neon url> .venv/bin/python pg_store.py migrate` (safe to re-run).
 2. **Vercel:** import the GitHub repo with root directory `ruri-bot/prototype`. `vercel.json` sets
    region `sin1` and a 120 s limit.
-3. **Production settings:** `DEMO_PASSWORD`, `DATABASE_URL`, `IP_HASH_SALT`, `ANTHROPIC_API_KEY`.
-4. **Preview settings:** `DEMO_OFFLINE=1`, `DEMO_PASSWORD`, `DATABASE_URL` (a separate Neon branch is
+3. **Production settings:** `SESSION_SECRET`, `DATABASE_URL`, `IP_HASH_SALT`, `ANTHROPIC_API_KEY`.
+4. **Preview settings:** `DEMO_OFFLINE=1`, `SESSION_SECRET`, `DATABASE_URL` (a separate Neon branch is
    best). No `ANTHROPIC_API_KEY`, so previews can never spend.
-5. **Anthropic Console:** set a workspace spend limit.
-6. **Smoke test:** sign in; open a synthetic Case and take it to Ready for review; record an Officer
+5. **First officer:** with `DATABASE_URL` set locally, `.venv/bin/python officers.py add <username>`.
+6. **Anthropic Console:** set a workspace spend limit.
+7. **Smoke test:** sign in as an officer; open a synthetic Case and take it to Ready for review; record an Officer
    decision and see it on the Case timeline; `/docs` returns 404.
 
 Vercel Hobby is non-commercial only; a paid pilot needs Pro.
@@ -124,8 +140,8 @@ Vercel Hobby is non-commercial only; a paid pilot needs Pro.
 ### Quick offline demo without a database
 
 For a demo of the synthetic Cases only, skip Neon. In Vercel set `DEMO_OFFLINE=1`,
-`DEMO_EPHEMERAL_STORE=1` and `DEMO_PASSWORD`, with no `DATABASE_URL` and no `ANTHROPIC_API_KEY`, then
-redeploy. The first request opens five synthetic Cases (clean and started in chat, missing document,
+`DEMO_EPHEMERAL_STORE=1`, with no `DATABASE_URL` and no `ANTHROPIC_API_KEY`, then redeploy. Officer
+accounts need a database, so in this mode only the Borrower view can be used; officers cannot sign in. The first request opens five synthetic Cases (clean and started in chat, missing document,
 core-banking difference, name mismatch, altered document) into the instance's temp folder.
 
 Limits: Cases reset whenever Vercel starts a new instance, and two instances do not share Cases, so
@@ -137,7 +153,8 @@ setup above for anything beyond a walkthrough.
 - **Stop all spending now:** remove `ANTHROPIC_API_KEY` from Production and redeploy. The app keeps
   working offline (sample Cases only).
 - **Roll back the app:** promote the previous production deployment in Vercel, or `git revert` and push.
-- **Lock everyone out:** change `DEMO_PASSWORD` and redeploy.
+- **Sign every officer out:** change `SESSION_SECRET` and redeploy. To remove one person, run
+  `officers.py disable <username>` against the production database.
 - **Database:** migrations only add tables; to remove everything, delete the Neon project.
 
 ## Sample data

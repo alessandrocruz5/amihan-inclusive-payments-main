@@ -82,6 +82,13 @@ try:
     from fastapi.testclient import TestClient
     import app as app_mod
     c = TestClient(app_mod.app)
+    # the metrics export is officer-only (ADR 0003): sign in with a throwaway account
+    import uuid
+    import officers
+    os.environ["OFFICERS_FILE"] = str(store_dir / "officers.json")
+    pw = uuid.uuid4().hex
+    officers.FileOfficerStore(os.environ["OFFICERS_FILE"]).add("check.officer", officers.hash_password(pw))
+    c.post("/login", data={"username": "check.officer", "password": pw})
     j = c.get("/v2/metrics/sheet").json()
     check(j["range"] == sx.RANGE and j["values"][0] == sx.HEADERS, "http: range and header")
     check(j["cases"] == len(j["values"]) - 1 and j["synthetic"] is True, "http: count and synthetic flag")

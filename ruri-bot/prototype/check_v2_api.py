@@ -2,20 +2,28 @@
 only, so any Python works. Start the server offline first, e.g.:
 
     $env:DEMO_OFFLINE="1"; .venv\\Scripts\\python -m uvicorn app:app --port 8000
-    python check_v2_api.py [base_url]
+    python check_v2_api.py [base_url] [--officer <username>]
 
-Expects offline mode (no ANTHROPIC_API_KEY on the server) so results are deterministic and free.
+Officer screens need a signed-in officer (ADR 0003): with --officer, the script signs in first,
+taking the password from OFFICER_PASSWORD. Expects offline mode (no ANTHROPIC_API_KEY on the server) so results are deterministic and free.
 """
 import hashlib
+import http.cookiejar
 import json
+import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
 
-BASE = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000").rstrip("/")
+ARGS = sys.argv[1:]
+OFFICER = ARGS[ARGS.index("--officer") + 1] if "--officer" in ARGS else None
+POSITIONAL = [a for i, a in enumerate(ARGS) if a != "--officer" and (i == 0 or ARGS[i - 1] != "--officer")]
+BASE = (POSITIONAL[0] if POSITIONAL else "http://127.0.0.1:8000").rstrip("/")
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 HERE = Path(__file__).parent
 S = HERE / "samples_20"
 EXP = json.loads((S / "expected_20.json").read_text())["cases"]
@@ -32,7 +40,7 @@ fails = []
 def req(method, path, body=None, headers=None):
     r = urllib.request.Request(BASE + path, data=body, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(r, timeout=60) as resp:
+        with OPENER.open(r, timeout=60) as resp:
             return resp.status, resp.headers.get("Content-Type", ""), resp.read()
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("Content-Type", ""), e.read()
@@ -46,6 +54,16 @@ def get_json(path):
 def post_json(path, obj):
     code, _, data = req("POST", path, json.dumps(obj).encode(), {"Content-Type": "application/json"})
     return code, json.loads(data) if data else None
+
+
+
+def sign_in_officer():
+    """Signs in with --officer and OFFICER_PASSWORD; the cookie stays in OPENER for every request."""
+    body = urllib.parse.urlencode({"username": OFFICER, "password": os.environ.get("OFFICER_PASSWORD", "")}).encode()
+    code, _, _ = req("POST", "/login", body, {"Content-Type": "application/x-www-form-urlencoded"})
+    queue, _ = get_json("/v2/queue")
+    if queue != 200:
+        sys.exit(f"FAIL: could not sign in as officer '{OFFICER}' (login {code}, queue {queue})")
 
 
 def post_form(path, fields=(), files=()):
@@ -101,6 +119,8 @@ if not check(code == 200, f"/status returned {code}: is the server running at {B
     print("\n".join(fails))
     sys.exit(1)
 check(st["mode"] in ("offline", "none"), f"server is in {st['mode']} mode; run it without ANTHROPIC_API_KEY")
+if OFFICER:
+    sign_in_officer()
 code, ctype, page = req("GET", "/")
 html = page.decode("utf-8", "replace")
 for marker in ('id="view-officer"', 'id="view-v1"', 'id="lang"', "/v2/queue", "/borrower?case="):

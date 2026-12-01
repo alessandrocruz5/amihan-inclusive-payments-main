@@ -40,13 +40,13 @@ jobs:
       DEMO_OFFLINE: "1"
       PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version-file: ruri-bot/prototype/.python-version
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
 
       - name: Install dependencies
         run: |
@@ -90,13 +90,16 @@ jobs:
         run: |
           for store in file postgres; do
             if [ "$store" = postgres ]; then export DATABASE_URL="$PG_APP_URL"; else unset DATABASE_URL; export CASE_STORE_DIR="$RUNNER_TEMP/case_store"; fi
+            # officer screens need a signed-in officer (ADR 0003): a throwaway account for this run
+            export OFFICER_PASSWORD="ci-$(openssl rand -hex 16)"
+            .venv/bin/python officers.py add "ci.officer.$store"
             .venv/bin/python -m uvicorn app:app --port 8765 --log-level warning &
             pid=$!
             for i in $(seq 1 60); do curl -fs http://127.0.0.1:8765/healthz >/dev/null && break; sleep 1; done
             curl -fs http://127.0.0.1:8765/healthz >/dev/null || { echo "::error::server did not start ($store store)"; exit 1; }
             status=0
             .venv/bin/python check_samples.py http://127.0.0.1:8765 || status=1
-            .venv/bin/python check_v2_api.py http://127.0.0.1:8765 || status=1
+            .venv/bin/python check_v2_api.py http://127.0.0.1:8765 --officer "ci.officer.$store" || status=1
             kill $pid; wait $pid 2>/dev/null || true
             [ $status -eq 0 ] || { echo "::error::HTTP checks failed ($store store)"; exit 1; }
           done

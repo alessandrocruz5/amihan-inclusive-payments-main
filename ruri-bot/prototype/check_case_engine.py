@@ -20,6 +20,7 @@ Part B starts its own offline Uvicorn server (temp store, no API key) and runs t
 
     python check_case_engine.py
 """
+import http.cookiejar
 import json
 import os
 import shutil
@@ -29,6 +30,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime
@@ -441,6 +443,12 @@ api_store = Path(tempfile.mkdtemp(prefix="ruribot_api_cases_"))
 port = free_port()
 env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
 env.update(DEMO_OFFLINE="1", CASE_STORE_DIR=str(api_store))
+# officer routes need a signed-in officer (ADR 0003): a throwaway account in this run's temp folder
+import officers  # noqa: E402
+OFFICER_PW = uuid.uuid4().hex
+env["OFFICERS_FILE"] = str(api_store / "officers.json")
+officers.FileOfficerStore(env["OFFICERS_FILE"]).add("check.officer", officers.hash_password(OFFICER_PW))
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 api_pg = None
 if os.environ.get("DATABASE_URL"):  # the server gets its own fresh schema on the same Postgres server
     api_pg = case_store.scratch_store(api_store, "checkapi")
@@ -463,7 +471,7 @@ def call(method, path, obj=None, form=None, files=None):
         body, headers = b"".join(parts) + f"--{b}--\r\n".encode(), {"Content-Type": f"multipart/form-data; boundary={b}"}
     r = urllib.request.Request(URL + path, data=body, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(r, timeout=60) as resp:
+        with OPENER.open(r, timeout=60) as resp:
             raw = resp.read()
             return resp.status, json.loads(raw) if raw else None, raw.decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
@@ -479,6 +487,9 @@ try:
                 break
         except Exception:
             time.sleep(0.25)
+    login = urllib.parse.urlencode({"username": "check.officer", "password": OFFICER_PW}).encode()
+    OPENER.open(urllib.request.Request(URL + "/login", data=login, method="POST"), timeout=60).read()
+    api.append(("officer signed in", call("GET", "/v2/queue")[0] == 200))
     code, j, raw = call("POST", "/v2/engine/cases", {"sample_case": "C12"})
     api.append(("open C12", code == 201 and j["status"] == "incomplete" and j["audit"]["verified"]
                 and j["rounds"][0]["message"] is not None))
@@ -515,7 +526,7 @@ try:
     api.append(("no sample follow-up 400", call("POST", f"/v2/engine/cases/{j['engine_case_id']}/documents", form={"use_samples": "1"})[0] == 400))
     api.append(("v1 + stateless v2 still up", call("GET", "/v2/queue")[0] == 200 and
                 call("POST", "/v2/cases/C12/evaluate", {})[0] == 200))
-    page = urllib.request.urlopen(URL + "/").read().decode()
+    page = OPENER.open(URL + "/").read().decode()
     api.append(("UI has audit view", 'id="view-audit"' in page and "/v2/engine/cases" in page))
     if api_pg is None:
         api.append(("store is the temp dir", any(api_store.iterdir()) and (api_store / ".gitignore").is_file()))
@@ -560,7 +571,7 @@ try:
     code, j, raw = call("GET", f"/v2/engine/cases/{eid}/events?kind=officer_decision")
     api.append(("decision: in the audit log", code == 200 and j["verified"] and len(j["events"]) == 1
                 and j["events"][0]["actor"] == "officer"))
-    page = urllib.request.urlopen(URL + "/").read().decode()
+    page = OPENER.open(URL + "/").read().decode()
     api.append(("UI has officer actions", 'id="actCard"' in page and "/officer-decision" in page))
 
     # borrower chat replies over HTTP (e17b: C17 with an open officer request for the clearance)
@@ -579,7 +590,7 @@ try:
     code, j, raw = call("GET", f"/v2/engine/cases/{e17b}/events?kind=borrower_reply")
     api.append(("reply: in the audit log", code == 200 and j["verified"] and len(j["events"]) == 2
                 and all(e["actor"] == "borrower" for e in j["events"])))
-    borrower_page = urllib.request.urlopen(URL + "/borrower").read().decode()
+    borrower_page = OPENER.open(URL + "/borrower").read().decode()
     api.append(("UI has the reply box", 'id="replyBox"' in borrower_page and "/replies" in borrower_page))
     code, j, raw = call("GET", f"/v2/engine/cases/{eid}")
     api.append(("plan: every iteration planned and followed", code == 200 and len(j["plans"]) == 2
@@ -594,7 +605,7 @@ try:
     listed = call("GET", "/v2/engine/cases")[1]["cases"]
     api.append(("metrics: pilot summary", code == 200 and j["summary"]["cases"] == len(listed) == len(j["cases"])
                 and j["synthetic"] is True))
-    with urllib.request.urlopen(URL + "/v2/metrics.csv") as resp:
+    with OPENER.open(URL + "/v2/metrics.csv") as resp:
         body = resp.read().decode()
         api.append(("metrics: CSV export", resp.headers["Content-Type"].startswith("text/csv")
                     and body.startswith("case_id,") and len(body.strip().splitlines()) == len(listed) + 1))

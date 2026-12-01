@@ -106,7 +106,9 @@ def _upload(client, cid, blobs, ack=True, headers=None):
 
 
 def _events(client, cid):
-    return client.get(f"/v2/engine/cases/{cid}/events").json()["events"]
+    # The timeline route is officer-only (ADR 0003) and these tests act as a signed-out borrower,
+    # so they read the same response straight from the route function.
+    return app.engine_events(cid)["events"]
 
 
 # ---------- the synthetic acknowledgement ----------

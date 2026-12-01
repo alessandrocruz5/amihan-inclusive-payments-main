@@ -124,7 +124,7 @@ def test_an_up_front_refusal_on_a_case_is_a_system_event_on_its_timeline(client,
     assert (ev["kind"], ev["actor"]) == ("live_call_refused", "system")
     assert ev["payload"]["reason"] == "cap_exceeded" and ev["payload"]["calls_needed"] == 2
     assert "upload_" not in repr(ev)  # no file names
-    assert client.get(f"/v2/engine/cases/{cid}/events").json()["verified"] is True
+    assert app.engine_events(cid)["verified"] is True
 
 
 def test_a_cap_hit_mid_read_is_reported_as_a_cap_not_a_document_problem(client, calls, counter, monkeypatch):

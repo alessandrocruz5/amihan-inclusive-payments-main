@@ -1,7 +1,8 @@
 ---
 type: plan
 kind: feature
-status: draft
+status: audited
+version: v1 (prompts 01–09); v2 = real SMS (prompt 10)
 repo: amihan-inclusive-payments-main
 delivery: local
 base: main
@@ -13,6 +14,11 @@ tags: [plan, autonomy]
 ---
 # L3 supervised autonomy: the agent sends borrower follow-ups on its own, under supervision
 
+| Version | What it delivers | Prompts | Needs before it starts |
+|---|---|---|---|
+| **v1** | The whole feature against a **test outbox**: messages are decided, sent or held, logged, sampled and switchable, but no real borrower is contacted. Runs in the demo and the pilot evals. | 01–09 | Gate 0 |
+| **v2** | A real SMS sender, allowlisted test numbers first. | 10 | v1 done, compliance clears real borrower data, the pilot bank agrees to automated messages |
+
 ## Request
 > create another branch and create a plan for this: L3 – Supervised Autonomy level in agentic banking
 
@@ -22,7 +28,7 @@ tags: [plan, autonomy]
 | R2 | The action runs only when code says so: approved cited template, Case open, no officer decision or open request, nothing waiting for an officer, message and reminder limits, PH quiet hours. Anything else is **held** for an officer, as it is today. |
 | R3 | Officers supervise: an off switch per bank, branch and Case (off by default); every send on the Case timeline and in a daily list; a daily sample that officers mark right or wrong; one wrong mark turns the action off for that bank. |
 | R4 | Nothing else changes level. Attaching documents, checklist changes and the loan packet stay officer-gated. Approve, decline and score still have no tool. |
-| R5 | No real borrower is contacted until compliance clears real data and the pilot bank agrees. Until then, messages go to a **test outbox** that records what would be sent. |
+| R5 | No real borrower is contacted until compliance clears real data and the pilot bank agrees (v2). In v1, messages go to a **test outbox** that records what would be sent. |
 | R6 | Autonomy is earned. Must-pass eval cases for the action, a pilot period in "officer confirms" mode, and pilot metrics (sent automatically, held, sampled, marked wrong, off-switch use, time from Visit to message). |
 
 ## Gate 0: before any prompt runs
@@ -57,10 +63,12 @@ How sending is controlled:
 ## Decisions
 - **D1 Scope.** Only borrower follow-ups (gap list and reminders). Officer-request messages and reply answers keep today's behaviour: shown in the Borrower view, not sent on their own. *(ADR 0004)*
 - **D2 Default off.** A bank, branch or Case starts in `manual` (officer confirms each message). `supervised` is turned on by a named officer with the right role, and that's logged.
-- **D3 Test outbox only.** The only sender built here is `TestOutbox`, which records the message and never contacts anyone. A real SMS sender is phase B and needs its own go-ahead.
+- **D3 Test outbox only in v1.** The only sender built in v1 is `TestOutbox`, which records the message and never contacts anyone. The real SMS sender is v2 and needs its own go-ahead.
 - **D4 Who is the actor.** A new actor `dispatcher` writes `message_queued`, `message_sent` and `message_held`, and writes nothing else. A person sending a held message is actor `officer`. This keeps "who did what" readable on the timeline (Hard rule 8, identity guardrail).
 - **D5 Idempotency.** Each queued message has a key of (Case, Visit, items, kind, day). A retry never sends twice. (Guardrail: no duplicates.)
 - **D6 Hold, don't drop.** When any check fails, the message is held with the failing checks listed, never discarded. An officer can send, edit (template only) or cancel it.
+- **D7 Only template text sends on its own** *(audit F3)*. In live mode `solution.py` has Claude rewrite the borrower message (`rewrite_borrower_message`, `:341`). ADR 0004 allows only approved templates, so a message whose `generator` is not the template is held, or the template text is queued instead. Recommended: queue the template text and keep the rewrite for the Borrower view.
+- **D8 The outbox governs the outbound channel only** *(audit F11)*. The Borrower view keeps showing every borrower message as it does today; it is the in-app channel and stays simulated. The outbox decides only what leaves the app (the test outbox in v1, SMS in v2). Existing Borrower view tests stay unchanged.
 
 **Open questions for the team** (answer before Gate 0 passes):
 1. The limits: one message per Case per day, three reminders per Visit, 08:00–19:00 PH time? Does the bank's compliance team have its own rules?
@@ -68,6 +76,25 @@ How sending is controlled:
 3. Who may switch autonomy on: any officer, or a supervisor role (not in `officers.py` yet)?
 4. Opt-out: which words stop messages ("STOP", "TIGIL", "HUNONG")? Should they also hold every future message for that Case?
 5. Is the rule "one wrong message turns it off" right, or should it be a rate over a window?
+
+## Audit (2026-12-02)
+Checked against `main` at `86a5f69`. **Result: PASS WITH CHANGES.** All fixes below are already applied in this plan.
+
+| # | Finding | Severity | Fix |
+|---|---|---|---|
+| F1 | `Actor` is a fixed literal (`case_engine.py:115`); a new actor needs adding there as well as in the `_append` rules | FIX | Change list, prompt 02 |
+| F2 | The decision-word scan (`_guard`, `app.py:515`) runs only on HTTP responses, not on anything sent out | FIX | The outbox runs its own scan (prompt 02); A10 |
+| F3 | In live mode Claude rewrites borrower messages (`solution.py:341`), so they aren't only from templates as ADR 0004 assumes | FIX | D7; A15 |
+| F4 | Local and demo runs have no Postgres (`case_store.store_kind`), so settings and reviews can't live only in migration 0004 | FIX | File store as well as Postgres, like `officers.py` |
+| F5 | Retention deletes cases, events and extractions only (`pg_store.py:241`); reviews would outlive their Case | FIX | Purge extended (prompt 04); A16 |
+| F6 | Officer accounts have no roles (`officers.py`), so "supervisors only" needs a schema change | NOTE | Conditional row in the change list, tied to open question 3 |
+| F7 | The temporary Vercel demo store has no officer accounts (ADR 0003) | NOTE | Blast radius; verification runs locally |
+| F8 | ID and account masking exists now (`masking.mask_numbers`, PR #5) | NOTE | Used by the outbox; A13 |
+| F9 | Limits and quiet hours need a controllable clock | NOTE | `decide(..., now)` in PH time, like `purge_expired(now)` |
+| F10 | CI runs migrations twice to prove they are repeatable | NOTE | 0004 uses `IF NOT EXISTS` |
+| F11 | Unclear whether held messages disappear from the Borrower view | FIX | D8: the outbox governs only the outbound channel |
+
+Event kinds are stored as plain text (`migrations/0001_case_store.sql:28`), so new kinds need no database change.
 
 ## Change list
 `P/` = `ruri-bot/prototype/`. C = create, M = modify.
@@ -77,13 +104,15 @@ How sending is controlled:
 | `P/autonomy.yaml` | C | Per-action mode (`manual` / `supervised` / `off`) with limits, per bank and branch | R1, R2, D2 | 01 |
 | `P/autonomy.py` | C | Load the policy; `decide(case_state, message, now) -> Send | Hold(reasons)`. Pure, no I/O | R2 | 01 |
 | `P/tests/test_autonomy.py` | C | Every hold reason, every limit, quiet hours, defaults | R2, R6 | 01 |
-| `P/case_engine.py` | M | Event kinds `message_queued` / `message_sent` / `message_held` / `message_cancelled`, actor `dispatcher`, actor rules; queue a follow-up after each Visit; outbox replay in `get()` | R1, R2, D4–D6 | 02 |
-| `P/outbox.py` | C | `Sender` interface and `TestOutbox` (records only); dispatch loop that calls `autonomy.decide` then the sender | R1, R5, D3 | 02 |
+| `P/case_engine.py` | M | Event kinds `message_queued` / `message_sent` / `message_held` / `message_cancelled`; add `dispatcher` to the `Actor` literal (`:115`) and to the rules in `_append` (`:492`); queue a follow-up after each Visit; outbox replay in `get()` | R1, R2, D4–D6 | 02 |
+| `P/outbox.py` | C | `Sender` interface and `TestOutbox` (records only); dispatch loop that calls `autonomy.decide`, then its own decision-word scan (`solution.DECISION_WORDS`) and `masking.mask_numbers`, then the sender | R1, R5, D3, D7 | 02 |
 | `P/tests/test_outbox.py` | C | Queue → send/hold; idempotency; the timeline verifies; nothing sent while mode is `manual` | R1, R2, D5 | 02 |
 | `P/app.py`, `P/gate.py` | M | Officer-only routes: list held messages, send, cancel. Added to `OFFICER_CASE_RE` | R2, D6 | 03 |
 | `P/tests/test_held_messages.py` | C | An officer sends a held message; a borrower or signed-out user can't; the model path can't | R2, Hard rule 3 | 03 |
-| `P/migrations/0004_autonomy.sql` | C | `autonomy_settings` (scope, action, mode, changed_by, at) and `message_reviews` (message, officer, verdict, at) | R3 | 04 |
-| `P/supervision.py` | C | Off switch (set and read mode), daily sample selection, verdicts, "wrong → off" rule | R3 | 04 |
+| `P/migrations/0004_autonomy.sql` | C | `autonomy_settings` (scope, action, mode, changed_by, at) and `message_reviews` (case, message, officer, verdict, at), `IF NOT EXISTS` so CI's second migrate is a no-op | R3 | 04 |
+| `P/supervision.py` | C | Off switch (set and read mode), daily sample selection, verdicts, "wrong → off" rule. A Postgres store **and** a file store, like `officers.py`, because local and demo runs have no database | R3 | 04 |
+| `P/case_store.py`, `P/pg_store.py` | M | Retention: `purge_created_before` also deletes a purged Case's message reviews (and test-outbox records) | R3, DPA | 04 |
+| `P/officers.py`, `P/migrations/0004_autonomy.sql` | M | **Only if** open question 3 says "supervisors only": a `role` on officer accounts | R3 | 04 |
 | `P/tests/test_supervision.py` | C | Off switch changes behaviour at once; a wrong verdict turns the action off; every change is logged with the officer's name | R3 | 04 |
 | `P/static/officer.html` | M | "Agent activity" panel: sent and held messages, today's sample with right/wrong buttons, the off switch | R3 | 05 |
 | `P/tests/test_screens.py` | M | New officer-only markers; still none on the Borrower view | R3 | 05 |
@@ -92,7 +121,7 @@ How sending is controlled:
 | `P/metrics.py` | M | Per-case and overall: sent automatically, held (by reason), sampled, marked wrong, off-switch changes, Visit-to-message time | R6 | 07 |
 | `P/tests/test_autonomy_evals.py`, `evals.md` | C/M | Must-pass eval cases (below) over the 20 synthetic Cases | R6 | 08 |
 | `CLAUDE.md`, `GLOSSARY.md`, `P/README.md` | M | The Hard rule 3 exception; terms *Supervised action*, *Held message*, *Off switch*; ops notes | Gate 0 | 09 |
-| `P/outbox.py` (`SmsSender`) | M | **Phase B only:** real SMS behind an env flag, allowlisted test numbers first | R5 | 10 |
+| `P/outbox.py` (`SmsSender`) | M | **v2 only:** real SMS behind an env flag, allowlisted test numbers first | R5 | 10 |
 
 ## Must-pass eval cases (prompt 08)
 | ID | Test | Expected |
@@ -111,6 +140,8 @@ How sending is controlled:
 | A12 | Officer marks a sample wrong | Action off for that bank; logged with the officer's name |
 | A13 | ID or account number in a message | Masked in the timeline and outbox (Hard rule 9) |
 | A14 | The 6-document demo and the 20-case set | Unchanged results (regression baseline) |
+| A15 | Live mode, message rewritten by Claude | Template text queued, or held; the rewrite never leaves the app on its own (D7) |
+| A16 | A Case purged by retention | Its reviews and outbox records are gone too |
 
 ## Blast radius
 **Risk: high.** This touches the audit trail's event and actor rules, adds a path that contacts people, and changes a Hard rule.
@@ -125,25 +156,29 @@ How sending is controlled:
 | Case store, Postgres | Migration 0004 | New tables only | CI runs migrations on a clean database |
 | Gate | New officer-only routes | A missed route would be open to borrowers | 03 adds them to `OFFICER_CASE_RE`, with a test |
 | Hermes / MCP (planned) | `queue_borrower_sms` | Becomes a call into the outbox, not a direct send | Noted for the MCP build; no change here |
+| Retention purge | Reviews and outbox records keyed by Case | Personal data would outlive its Case | 04 extends the purge; A16 |
+| Temporary demo store on Vercel | No officer accounts there (ADR 0003) | Supervision can't be shown on that deploy | Demo it locally or on a deploy with a database |
 
 ## Prompts
 | # | Title | Model | Effort | Depends | Files |
 |---|---|---|---|---|---|
-| 01 | Autonomy policy and decision function | sonnet | high | Gate 0 | `autonomy.yaml`, `autonomy.py`, `tests/test_autonomy.py` |
+| 01 | Autonomy policy and decision function (takes `now` in PH time, so limits and quiet hours are testable) | sonnet | high | Gate 0 | `autonomy.yaml`, `autonomy.py`, `tests/test_autonomy.py` |
 | 02 | Outbox, new event kinds, dispatcher actor | **opus** | high | 01 | `case_engine.py`, `outbox.py`, `tests/test_outbox.py` |
 | 03 | Held messages: officer send and cancel | **opus** | high | 02 | `app.py`, `gate.py`, `tests/test_held_messages.py` |
-| 04 | Off switch, sampling, verdicts | sonnet | high | 02 | `migrations/0004_autonomy.sql`, `supervision.py`, `tests/test_supervision.py` |
+| 04 | Off switch, sampling, verdicts, retention | sonnet | high | 02 | `migrations/0004_autonomy.sql`, `supervision.py`, `case_store.py`, `pg_store.py`, `tests/test_supervision.py` |
 | 05 | Officer "Agent activity" panel | sonnet | medium | 03, 04 | `static/officer.html`, `tests/test_screens.py` |
 | 06 | Reminder script | sonnet | medium | 02 | `chaser.py` |
 | 07 | Digest and metrics | sonnet | medium | 04, 06 | `digest.py`, `metrics.py` |
 | 08 | Must-pass evals A1–A14 | sonnet | high | 01–07 | `tests/test_autonomy_evals.py`, `evals.md` |
 | 09 | Docs, glossary, CLAUDE.md exception | haiku | low | 08, ADR accepted | `CLAUDE.md`, `GLOSSARY.md`, `README.md` |
-| 10 | **Phase B:** real SMS sender | opus | high | 09, compliance, bank sign-off | `outbox.py` |
+| 10 | **v2:** real SMS sender | opus | high | v1 done, compliance, bank sign-off | `outbox.py` |
 
 Run sequentially: 02 and 03 share `case_engine.py` and the event rules, and every prompt shares the test run. Prompts 02 and 03 use opus because they change the audit trail and who may write what. People review prompts 02, 03 and 09 before merge (CLAUDE.md: decisions, records, audit trail).
 
 ## End-to-end verification
-1. `DEMO_OFFLINE=1 .venv/bin/python -m pytest -q`: the whole suite passes, including A1–A14.
+Run locally or against a database: the temporary Vercel demo store has no officer accounts.
+
+1. `DEMO_OFFLINE=1 .venv/bin/python -m pytest -q`: the whole suite passes, including A1–A16.
 2. Offline run: open C07 (one missing paper) with the bank in `manual`. The message shows as held on the officer screen. An officer sends it, and the test outbox and timeline show it with the officer's name.
 3. Switch the bank to `supervised` and open C07 again: sent by `dispatcher`, listed in the digest, picked for the sample.
 4. Mark it wrong: the bank is back to `manual`, and the next message is held.
@@ -156,3 +191,4 @@ Run sequentially: 02 and 03 share `case_engine.py` and the event rules, and ever
 
 ## Log
 - 2026-12-02: drafted. Waiting on ADR 0004 (PR #6) and the open questions.
+- 2026-12-02: audited (PASS WITH CHANGES), 11 findings: 6 FIX, 5 NOTE, all applied. Split into v1 (prompts 01–09, test outbox) and v2 (prompt 10, real SMS).

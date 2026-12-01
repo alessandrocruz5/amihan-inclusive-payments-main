@@ -1,0 +1,66 @@
+/* Higala's look (higala.ph), shared by the officer screen and the Borrower view: ink header, teal
+   and green brand, Poppins headings over Hanken Grotesk text, white page, soft cards, pill
+   buttons. Fonts are self-hosted, so pages still make no outside requests. Load after ruri.css;
+   each screen adds its own file (higala.css for the Borrower view, inline styles for the officer). */
+
+@font-face { font-family:"Poppins"; font-style:normal; font-weight:600; font-display:swap;
+  src:url("/static/fonts/poppins-600-latin.woff2") format("woff2");
+  unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family:"Poppins"; font-style:normal; font-weight:600; font-display:swap;
+  src:url("/static/fonts/poppins-600-latin-ext.woff2") format("woff2");
+  unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20C4, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family:"Poppins"; font-style:normal; font-weight:700; font-display:swap;
+  src:url("/static/fonts/poppins-700-latin.woff2") format("woff2");
+  unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family:"Poppins"; font-style:normal; font-weight:700; font-display:swap;
+  src:url("/static/fonts/poppins-700-latin-ext.woff2") format("woff2");
+  unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20C4, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family:"Hanken Grotesk"; font-style:normal; font-weight:400 700; font-display:swap;
+  src:url("/static/fonts/hanken-grotesk-latin.woff2") format("woff2");
+  unicode-range:U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family:"Hanken Grotesk"; font-style:normal; font-weight:400 700; font-display:swap;
+  src:url("/static/fonts/hanken-grotesk-latin-ext.woff2") format("woff2");
+  unicode-range:U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20C4, U+2C60-2C7F, U+A720-A7FF; }
+
+/* Higala tokens, mapped onto the names ruri.css already uses. Buttons and the borrower's own
+   bubbles sit on teal-700 (#00847e), not Higala's bright teal (#00a8a0): white text on the bright
+   teal is under 3:1, too faint for a phone in daylight or a branch office screen. */
+:root {
+  --h-teal:#00a8a0; --h-teal-700:#00847e; --h-teal-800:#00615d; --h-teal-100:#c2ece9; --h-teal-050:#e6f6f5;
+  --h-green:#00de69; --h-green-100:#ccf8e1;
+  --paper:#ffffff; --paper-2:#f7f9f9; --band:#eff3f3;
+  --ink:#122424; --ink-2:#3d5555; --ink-3:#5c7272; --hair:#e0e0e0;
+  --accent:var(--h-teal-700); --accent-ink:var(--h-teal-800); --accent-deep:var(--h-teal-800);
+  --accent-wash:var(--h-teal-050); --on-accent:#ffffff;
+  --red-ink:#b42318; --red-wash:#fdecea; --amber:#8a4b00; --amber-wash:#fdf1dc;
+  --sans:"Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --display:"Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --r-lg:16px; --r:16px; --r-sm:8px;
+  --shadow:0 2px 8px rgba(18,36,36,.06); --shadow-lg:0 8px 24px rgba(18,36,36,.08);
+  --ring:0 0 0 3px rgba(0,222,105,.45);
+  --ease:cubic-bezier(.2,0,0,1);
+}
+html, body { background:var(--paper); }
+body { font:400 16px/1.6 var(--sans); color:var(--ink-2); background:#fff; }
+::selection { background:var(--h-teal-100); color:var(--ink); }
+:focus-visible { outline:none; box-shadow:var(--ring); border-radius:var(--r-sm); }
+h1, h2 { font-family:var(--display); color:var(--ink); letter-spacing:-.01em; text-wrap:balance; }
+* { scrollbar-color:var(--h-teal-100) transparent; }
+::-webkit-scrollbar-thumb { background:var(--h-teal-100); }
+.ic { width:1em; height:1em; flex:none; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+
+/* header: Higala's deep ink bar */
+.band { background:var(--ink); box-shadow:none; }
+.mark { font-family:var(--display); font-weight:700; font-size:20px; letter-spacing:-.01em; }
+.mark::before { background:var(--h-green); box-shadow:0 0 0 4px rgba(0,222,105,.25); }
+.band .stamp { border-color:rgba(255,255,255,.4); color:rgba(255,255,255,.88); }
+.band a.btn { height:40px; padding:0 18px; font-size:15px; background:rgba(255,255,255,.12); color:#fff;
+  border:0; box-shadow:inset 0 0 0 1px rgba(255,255,255,.28); }
+.band a.btn:hover { background:rgba(255,255,255,.2); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.4); }
+
+/* buttons: Higala pills */
+button, a.btn { border:0; border-radius:999px; font:600 15px/1.1 var(--sans); background:var(--accent); color:var(--on-accent);
+  transition:background-color .14s linear, box-shadow .22s var(--ease), transform .22s var(--ease); }
+button:hover, a.btn:hover { background:var(--accent-ink); color:#fff; box-shadow:0 12px 28px rgba(0,168,160,.22); }
+button:active { transform:scale(.98); }
+button:disabled { background:var(--band); color:var(--ink-3); box-shadow:none; transform:none; }

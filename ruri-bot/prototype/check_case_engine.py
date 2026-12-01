@@ -446,7 +446,8 @@ env.update(DEMO_OFFLINE="1", CASE_STORE_DIR=str(api_store))
 # officer routes need a signed-in officer (ADR 0003): a throwaway account in this run's temp folder
 import officers  # noqa: E402
 OFFICER_PW = uuid.uuid4().hex
-env["OFFICERS_FILE"] = str(api_store / "officers.json")
+# its own folder: the Postgres run checks that nothing is written to the Case folder api_store
+env["OFFICERS_FILE"] = str(Path(tempfile.mkdtemp(prefix="ruribot_api_officers_")) / "officers.json")
 officers.FileOfficerStore(env["OFFICERS_FILE"]).add("check.officer", officers.hash_password(OFFICER_PW))
 OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 api_pg = None

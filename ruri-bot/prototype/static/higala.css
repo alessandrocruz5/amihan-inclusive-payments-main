@@ -191,3 +191,9 @@ details.presenter button.alt:hover { background:var(--ink); color:#fff; box-shad
 @media (max-width:560px) { .send textarea { flex:1 1 calc(100% - 132px); } }
 @media (max-width:560px) { .send button.mic { width:56px; min-height:56px; } }
 .send button.mic { min-width:0; width:56px; }
+/* the chat's opening: one big tap to start */
+#startBox { margin-top:12px; }
+#startBox .samples button.primary { background:var(--h-teal-700); color:#fff; box-shadow:none; font-weight:700; justify-content:center; text-align:center; min-height:56px; }
+#startBox .samples button.primary:hover { background:var(--h-teal-800); color:#fff; }
+details.presenter #demoWho { border-bottom:1px dashed var(--hair); padding-bottom:12px; }
+details.presenter #demoWho select { margin-top:6px; font-size:16px; }

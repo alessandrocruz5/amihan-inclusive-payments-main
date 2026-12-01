@@ -29,25 +29,20 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 
   <section id="view-borrower">
     <!-- Start an application: three numbered steps -->
+    <!-- No application yet: the chat starts here. The bank greets the borrower in their language; one tap
+         (or their own words) starts the application. The presenter picks which synthetic borrower to play
+         in the "For the presenter" box below. -->
     <div id="empty" hidden>
-      <section class="card intro" aria-labelledby="hApply">
-        <h1 id="hApply" data-t="applyTitle"></h1>
-        <p class="hint" data-t="applyHint"></p>
-      </section>
-      <section class="card">
-        <p class="step"><span class="n">1</span><label for="applyWho" data-t="step1"></label></p>
-        <select id="applyWho"></select>
-        <p class="hint">Synthetic borrowers only: never type a real person's details.</p>
-      </section>
-      <section class="card">
-        <p class="step"><span class="n">2</span><span data-t="step2"></span></p>
-        <div class="langs" id="applyLangs" role="group"></div>
-      </section>
-      <section class="card">
-        <p class="step"><span class="n">3</span><label for="applyText" data-t="step3"></label></p>
-        <textarea id="applyText" rows="3" maxlength="1000"></textarea>
-        <p class="hint" data-t="step3hint"></p>
-        <button id="sendApply" class="big" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span data-t="sendApply"></span></button>
+      <section class="card chatcard" aria-labelledby="hStart">
+        <h2 id="hStart" data-t="messages"></h2>
+        <div class="chat" id="startChat" aria-live="polite"></div>
+        <div id="startBox">
+          <div class="samples"><button id="startApply" class="primary" type="button"><span data-t="startApplyBtn"></span></button></div>
+          <div class="send">
+            <textarea id="applyText" rows="1" maxlength="1000" aria-labelledby="hStart"></textarea>
+            <button id="sendApply" type="button"><span data-t="send"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -107,8 +102,13 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
       </section>
     </div>
 
-    <details class="presenter">
+    <details class="presenter" id="presenterBox">
       <summary>For the presenter</summary>
+      <div id="demoWho">
+        <label for="applyWho">Which synthetic borrower you play</label>
+        <select id="applyWho"></select>
+        <p class="note">Synthetic borrowers only: never type a real person's details. Starting an application sends this borrower's sample documents with it.</p>
+      </div>
       <p><b>Simulated.</b> A presenter plays the borrower here to show what the borrower would see. No real borrower uses this screen, and it takes synthetic documents only. RuriBot answers questions about what to bring, citing the bank's checklist; anything it cannot answer goes to a loan officer. A reply never changes the file: documents do. A loan officer makes every decision.</p>
       <div id="banner" hidden></div>
       <p id="caseMeta" class="note"></p>
@@ -146,6 +146,8 @@ const UI = {
     wait: 'Sending… please wait', needPhoto: 'Choose a photo first.', needText2: 'Write a message first.',
     needTick: 'Tick the box "These are synthetic test documents only" first.',
     listen: 'Listen', stopListen: 'Stop',
+    startHello: "Good day! I'm the bank's helper for farm loans. Tap the button below to start, or type your own message.",
+    startApplyBtn: 'I want to apply for a farm loan', startApplyText: 'Good day. I want to apply for a farm loan.',
     speak: 'Speak', voiceStart: 'Start speaking', listening: 'Listening… tap the microphone again to stop.',
     voiceLocal: 'Your voice is written down on this phone.',
     voiceCloud: "Your voice is sent to the browser's speech service to be written down (test only).",
@@ -180,6 +182,8 @@ const UI = {
     wait: 'Ipinapadala… sandali lang', needPhoto: 'Pumili muna ng litrato.', needText2: 'Magsulat muna ng mensahe.',
     needTick: 'I-tsek muna ang kahon na "These are synthetic test documents only".',
     listen: 'Pakinggan', stopListen: 'Itigil',
+    startHello: 'Magandang araw! Ako ang katulong ng bangko para sa pautang pansakahan. Pindutin ang button sa ibaba para magsimula, o mag-type ng sarili mong mensahe.',
+    startApplyBtn: 'Gusto kong mag-apply ng pautang pansakahan', startApplyText: 'Magandang araw po. Gusto ko pong mag-apply ng pautang pansakahan.',
     speak: 'Magsalita', voiceStart: 'Magsimulang magsalita', listening: 'Nakikinig… pindutin ulit ang mikropono para huminto.',
     voiceLocal: 'Isinusulat ang boses mo sa cellphone na ito.',
     voiceCloud: 'Ipinapadala ang boses mo sa speech service ng browser para maisulat (test lang).',
@@ -214,6 +218,8 @@ const UI = {
     wait: 'Gipadala… kadiyot lang', needPhoto: 'Pili una og litrato.', needText2: 'Pagsulat una og mensahe.',
     needTick: 'I-tsek una ang kahon nga "These are synthetic test documents only".',
     listen: 'Paminawa', stopListen: 'Hunong',
+    startHello: 'Maayong adlaw! Ako ang katabang sa bangko para sa pautang sa uma. Pindota ang button sa ubos aron magsugod, o i-type ang imong kaugalingong mensahe.',
+    startApplyBtn: 'Gusto ko mo-apply og pautang sa uma', startApplyText: 'Maayong adlaw. Gusto ko mo-apply og pautang sa uma.',
     speak: 'Pagsulti', voiceStart: 'Sugdi pagsulti', listening: 'Naminaw… pindota pag-usab ang mikropono aron mohunong.',
     voiceLocal: 'Gisulat ang imong tingog niining cellphone.',
     voiceCloud: 'Gipadala ang imong tingog sa speech service sa browser aron masulat (test ra).',
@@ -240,9 +246,10 @@ function setUi(code, remember) {
   $('replyText').placeholder = ui === 'en' ? 'Type your message' : ui === 'tl' ? 'I-type ang iyong mensahe' : 'I-type ang imong mensahe';
   [...$('langbar').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ui === ui)));
   if (current) show(current);
+  else if (typeof drawStart === 'function' && !$('empty').hidden) drawStart();
 }
 UI_NAMES.forEach(([code, name]) => {
-  const b = el('button', name); b.type = 'button'; b.dataset.ui = code; b.onclick = () => setUi(code, true);
+  const b = el('button', name); b.type = 'button'; b.dataset.ui = code; b.onclick = () => { uiPicked = true; setUi(code, true); };
   $('langbar').appendChild(b);
 });
 
@@ -250,7 +257,7 @@ let current = null;
 const caseId = new URLSearchParams(location.search).get('case');
 
 function busy(on) {
-  ['simulate', 'sendVisit', 'sendReply', 'sendApply', 'stopMessages'].forEach(id => $(id).disabled = on);
+  ['simulate', 'sendVisit', 'sendReply', 'sendApply', 'startApply', 'stopMessages'].forEach(id => $(id).disabled = on);
   $('waitMsg').hidden = !on; $('waitMsg').textContent = on ? t('wait') : '';
 }
 function fail(msg) { $('err').textContent = msg; $('err').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
@@ -395,6 +402,7 @@ const ICON = { present: 'check', missing: 'alert', problem: 'replace' };
 
 function show(j) {
   stopSpeaking();
+  $('demoWho').hidden = true;  // the presenter's borrower picker is for starting an application only
   current = j;
   $('empty').hidden = true; $('caseBox').hidden = false;
   $('back').href = '/?open=' + encodeURIComponent(j.engine_case_id);
@@ -493,54 +501,47 @@ function show(j) {
   else fu.textContent = 'none for this case.';
 }
 
-// Applying by chat: the borrower starts the Case (diagram: Borrower -> "Applies" -> 1 Plan).
-const APPLY_TEXT = {
-  en: 'Good day. I would like to apply for a farm production loan. I am sending my documents now.',
-  tl: 'Magandang araw po. Gusto ko pong mag-apply ng pautang para sa aking sakahan. Ipinapadala ko na po ang aking mga dokumento.',
-  ceb: 'Maayong adlaw. Gusto unta ko mo-apply og pautang para sa akong uma. Ipadala na nako ang akong mga dokumento.',
-  taglish: 'Hi po, gusto ko sanang mag-apply ng farm loan. Sinend ko na po yung documents ko.',
-  ilo: 'Naimbag nga aldaw. Kayat ko koma ti agaplay iti pautang para iti talonko. Ipatulodko itan dagiti dokumentok.',
-  hil: 'Maayong adlaw. Gusto ko unta mag-aplay sang pautang para sa akon uma. Ginapadala ko na ang akon mga dokumento.',
-};
-let applyCases = [], applyLang = '';  // '' = the borrower's usual language
-function chosenLang() { const c = applyCases.find(x => x.case_id === $('applyWho').value); return applyLang || (c && c.preferred_language) || 'en'; }
-function prefill() {
-  const code = chosenLang();
-  $('applyText').value = APPLY_TEXT[code] || APPLY_TEXT.en;
-  [...$('applyLangs').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === code)));
-  setUi(code);
+// Applying by chat: the borrower starts the Case (diagram: Borrower -> "Applies" -> 1 Plan). The bank
+// greets them in their language; their first message, tapped or typed, is logged as written.
+let applyCases = [], uiPicked = false;
+function sampleCase() { return applyCases.find(x => x.case_id === $('applyWho').value); }
+function drawStart() {
+  const chat = $('startChat'); chat.replaceChildren();
+  const b = bubble(t('bank'), 'bank'); b.appendChild(el('div', t('startHello'))); addListen(b, t('startHello'), ui);
+  chat.appendChild(b);
+  $('applyText').placeholder = $('replyText').placeholder;
 }
-Object.entries(LANG).forEach(([code, name]) => {
-  const b = el('button', name); b.type = 'button'; b.dataset.lang = code;
-  b.onclick = () => { applyLang = code; prefill(); };
-  $('applyLangs').appendChild(b);
-});
 async function loadApply() {
+  drawStart();
   try {
     applyCases = (await getJSON('/v2/cases')).cases;
     const sel = $('applyWho'); sel.replaceChildren();
     applyCases.forEach(c => { const o = el('option', c.applicant + ' (' + c.case_id + ')'); o.value = c.case_id; sel.appendChild(o); });
-    prefill();
+    if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language);  // the borrower's usual language
   } catch (e) { fail('Could not load synthetic borrowers: ' + e.message); }
 }
-$('applyWho').onchange = () => { applyLang = ''; prefill(); };
-$('sendApply').onclick = async () => {
-  const text = $('applyText').value.trim();
+$('applyWho').onchange = () => { if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language); };
+async function startApplication(text) {
   $('err').textContent = '';
   if (!text) { fail(t('needText2')); return; }
   busy(true);
   try {
+    // the language the borrower picked at the top, or (if they didn't) their usual one
     const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_case: $('applyWho').value, language: applyLang || null, application_text: text, channel: 'chat' }) });
+      body: JSON.stringify({ sample_case: $('applyWho').value, language: uiPicked ? ui : null, application_text: text, channel: 'chat' }) });
     history.replaceState(null, '', '/borrower?case=' + encodeURIComponent(j.engine_case_id));
+    $('applyText').value = '';
     show(j); scrollTo({ top: 0 });
   } catch (e) { fail(e.message); }
   finally { busy(false); }
-};
+}
+$('startApply').onclick = () => startApplication(t('startApplyText'));
+$('sendApply').onclick = () => startApplication($('applyText').value.trim());
+$('applyText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('sendApply').click(); } };
 
 async function load() {
   let saved = null; try { saved = localStorage.getItem('ruri.borrowerUi'); } catch (_) {}
-  setUi(saved || 'en');
+  setUi(saved || 'en'); uiPicked = !!saved;
   if (!caseId) { $('empty').hidden = false; loadApply(); return; }
   try {
     const j = await getJSON('/v2/engine/cases/' + encodeURIComponent(caseId));

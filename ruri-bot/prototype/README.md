@@ -103,6 +103,18 @@ Every setting is listed, by name only, in `.env.example`. The ones that matter i
 | `/v2/metrics/sheet` | Pilot metrics as Google Sheets values (one row per Case, process figures only) |
 | `CASE_RETENTION_DAYS` | Cases older than this are purged (default 30; `off` keeps them) |
 
+## Borrower follow-ups (supervised autonomy, proposed)
+
+ADR 0004 is **proposed**, not accepted: this exists on the fork (`cryptic-monster-123`) only, not the team's repo. Every gap-list message is also queued in an outbox (`outbox.py`). `autonomy.decide()` sends it or holds it for an officer. It's held unless the mode is `supervised` and every check passes: an approved template with cited items, nothing waiting for an officer (no flag, unreadable document, reply for an officer, officer request or decision), no opt-out word, one message a day, three reminders per visit, 08:00 to 19:00 Philippine time (`autonomy.yaml`).
+
+- **Mode:** officers switch between manual (the default) and supervised on the officer screen's **Agent activity** tab. Each change is logged with the signed-in officer (`supervision.py`; Postgres table `autonomy_settings`, migration 0004, or `autonomy_settings.json` next to the file store). `AUTONOMY_DISABLED=1` forces manual everywhere.
+- **Officer actions:** send or cancel a held message, and mark today's sample right or wrong. One marked wrong puts everything back to manual.
+- **Reminders:** `python chaser.py` queues reminders, and re-sends messages held only for the hour or the daily limit. `python digest.py` prints what was sent and held since midnight. Both are plain code, meant for a scheduler.
+- **v1 sends nothing real:** the only sender is a test outbox. Real SMS is v2 and needs compliance clearance and the bank's agreement.
+- **Scheduled runs:** `vercel.json` runs the chaser at 08:05 and 14:00, and the digest at 07:00 (Philippine time). They call `/v2/cron/chaser` and `/v2/cron/digest` with `CRON_SECRET`; without it set, both refuse.
+- **Borrower view:** shows the follow-ups that were sent (marked "Sent to your phone", with "(test)" while the test outbox stands in), the sending hours, and how to stop messages, including a Stop button. It never shows a held message or why it was held.
+- **Pilot metrics:** the tab and the CSV and Sheets exports count follow-ups sent by the agent and by officers, held and marked wrong, and the time to the first follow-up.
+
 ## Data handling
 
 - Uploaded documents are sent to Anthropic's Claude API when read live and processed under its API

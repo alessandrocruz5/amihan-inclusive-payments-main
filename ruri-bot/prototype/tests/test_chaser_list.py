@@ -13,7 +13,7 @@ import pytest
 import app
 from conftest import officer_env, sign_in_officer
 
-FACT_KEYS = {"case_id", "applicant", "days_silent", "last_borrower_event", "open_items", "more_info_requested"}
+FACT_KEYS = {"case_id", "applicant", "days_silent", "last_borrower_event", "open_items", "more_info_requested", "follow_up"}
 
 
 @pytest.fixture
@@ -121,7 +121,7 @@ def test_anonymous_visitors_are_refused_and_officers_see_the_list(officer, clien
 
 def test_a_case_whose_opening_failed_is_skipped_not_a_500(eng):
     """A Case whose opening failed part way has its opening event but no visit yet. The list must
-    skip it and keep answering, not crash the officer screen (eval case 18)."""
+    skip it and keep answering, not crash the officer screen (eval case 22)."""
     st, _ = _case_with_open_items(eng)
     no_visits = st.model_copy(update={"visits": ()})
     eng.get = lambda cid: no_visits if cid == st.case_id else type(eng).get(eng, cid)

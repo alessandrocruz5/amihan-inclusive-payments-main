@@ -1,0 +1,25 @@
+# Supervised autonomy (ADR 0004, proposed; plan docs/plans/2026-12-02-supervised-autonomy).
+# Which agent actions may run without a per-action officer confirmation, and the limits code
+# enforces before each one. Read by autonomy.py. The model never reads or writes this file.
+#
+# Modes:
+#   manual      an officer confirms each message (today's rule; the default)
+#   supervised  the agent sends on its own when every check passes, else holds it for an officer
+#
+# Only one action exists. Attaching documents, checklist changes and the loan packet are not here:
+# they stay officer-gated. Approve, decline and score have no tool at all (Hard rules 2 and 7).
+version: 1
+actions:
+  borrower_follow_up:          # the gap-list message after a Visit, or a reminder for open items
+    default_mode: manual
+    limits:
+      messages_per_case_per_day: 1
+      reminders_per_visit: 3
+      remind_after_silent_days: 3   # the chaser list's threshold: a reminder goes only to a borrower silent this long
+      send_from: "08:00"       # Philippine time
+      send_until: "19:00"
+    opt_out_words: [stop, tigil, hunong, ayaw na]   # a borrower reply with one of these holds every later message
+    sample:
+      share: 0.10              # share of messages sent on their own that officers check each day
+      min_per_day: 1
+    wrong_turns_off: true      # one sampled message marked wrong puts the action back to manual

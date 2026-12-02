@@ -103,3 +103,27 @@ jobs:
             kill $pid; wait $pid 2>/dev/null || true
             [ $status -eq 0 ] || { echo "::error::HTTP checks failed ($store store)"; exit 1; }
           done
+
+  mcp-server:
+    # The Go MCP server for Hermes (ADR 0005): its own tests, with the app faked.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: ruri-bot/mcp-server
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ruri-bot/mcp-server/go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (eval case 24)
+        run: go test -count=1 ./...
+
+      - name: Build for the EC2 box (linux/amd64)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/ruribot-mcp .

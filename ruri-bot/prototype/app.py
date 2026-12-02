@@ -1114,6 +1114,19 @@ def engine_policy_search(case_id: str, body: OfficerSearchRequest):
     return res.model_dump(mode="json")
 
 
+@app.get("/v2/engine/cases/{case_id}/core/{what}")
+def engine_core_lookup(case_id: str, what: Literal["customer", "loans", "deposits"]):
+    """Officer-only (gate.py): the Case's own borrower record, loans or deposits from core banking,
+    exact by ID, with citations and masked account numbers. Logged on the Case timeline with the
+    signed-in officer who asked. The MCP read tools get_customer, get_loan_history and
+    get_deposit_summary wrap these (ADR 0005). Reads only; no score, no decision."""
+    officer = gate.officer_for_token(_OFFICER_ASKING.get())
+    if not officer:  # the gate already refuses; this keeps the route closed if the gate changes
+        raise HTTPException(401, "Sign in as a loan officer to use this.")
+    eng, _ = _engine()
+    return _engine_call(eng.officer_core_lookup, case_id, officer, what)
+
+
 @app.get("/v2/chaser-list")
 def v2_chaser_list(silent_days: Optional[int] = Query(None, ge=0, le=365)):
     """Officer-only (gate.py): open Cases whose borrower has been silent for `silent_days` days or

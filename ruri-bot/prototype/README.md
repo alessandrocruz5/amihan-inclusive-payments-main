@@ -40,6 +40,7 @@ Main Case API (all under the sign-in gate):
 | `GET /v2/metrics`, `/v2/metrics.csv` | Pilot summary over every Case on this server |
 | `GET /v2/policy/search?q=` | Policy search without a Case (not logged) |
 | `GET /v2/engine/cases/{id}/events` | The Case timeline |
+| `GET /v2/engine/cases/{id}/core/customer`, `/core/loans`, `/core/deposits` | Officer only. The Case's own borrower record, loans or deposits from core banking, exact by ID, with citations and masked account numbers; logged on the Case timeline with the officer who asked. A Case with no borrower record answers "no record found". The MCP read tools wrap these (ADR 0005) |
 
 ## Run locally
 

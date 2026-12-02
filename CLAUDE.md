@@ -1,6 +1,6 @@
 # CLAUDE.md — RuriBot: Loan File Assembly Agent (Idea A)
 
-**Team notes version 3.3 · 2 Dec 2026** (by Aed; 3.2 and 3.3 edits by Jhonar). If a teammate asks which version you have, answer with this line.
+**Team notes version 3.4 · 2 Dec 2026** (by Aed; 3.2-3.4 edits by Jhonar). If a teammate asks which version you have, answer with this line.
 
 ---
 
@@ -12,7 +12,8 @@ The borrower applies by chat in their own language. The agent loops (Plan, Act, 
 | Where | What |
 |---|---|
 | `ruri-bot/prototype/` | The working app: agent loop, case engine, officer and borrower screens (FastAPI) |
-| `docs/adr/0005-hermes-telegram-officer-runtime.md` (proposed) and `docs/adr/0005-decisions-needed.md` | The planned demo runtime: Hermes on Telegram, our MCP server (not built yet), and the decisions still open |
+| `docs/adr/0005-hermes-telegram-officer-runtime.md` (accepted) and `docs/hermes/ec2-setup.md` | The demo runtime: Hermes on Telegram as an officer assistant, and the EC2 setup steps |
+| `ruri-bot/mcp-server/` | Our MCP server (Go, stdio): the six read tools Hermes may call |
 | `docs/plans/2026-11-26-mvp-hardening/` | Reference architecture and 6-day build plan |
 | `.scratch/pilot-demo/` | Current spec and tickets |
 | `evals.md`, `SUMMARY.md` | Check scripts and current status |
@@ -71,15 +72,15 @@ Preserve existing RuriBot demo functionality while organizing new code cleanly i
 - **Case Engine & Officer UI (`case_engine` / `ui`):** Immutable, hash-chained case timeline / audit log. Borrower chat and upload screen (the simulated Borrower view), and the Loan officer queue. *(Updated in 3.2.)* The Officer decision is exactly one of `approved`, `declined`, `more_info_requested` (shown as Approved, Declined, More info requested; see `GLOSSARY.md`). Only the officer screen records it.
 - **Access (ADR 0003)** *(updated in 3.2)*: Loan officers sign in with their own accounts (`gate.py`, `officers.py`; passwords stored as salted scrypt hashes). Officer screens and officer-only routes (queue, Case list, metrics, policy search, officer view, decision, timeline) require a signed session cookie (`SESSION_SECRET`, one working day). The simulated Borrower view and the borrower's own routes are open; usage caps and the synthetic-data notice are the only guard there, so revisit before any real borrower uses the app. `DEMO_PASSWORD` (ADR 0002) no longer gates anything.
 
-### Demo runtime: Hermes (planned, not built)
-*(Updated in 3.3.)* Design: ADR 0005 (`docs/adr/0005-hermes-telegram-officer-runtime.md`, proposed); open decisions: `docs/adr/0005-decisions-needed.md`. The connection guide in the separate my-mvp project is not this project's setup guide. In short:
+### Demo runtime: Hermes (accepted, being set up)
+*(Updated in 3.4.)* Design: ADR 0005 (`docs/adr/0005-hermes-telegram-officer-runtime.md`, accepted 2026-12-02, with its recorded decisions). Setup: `docs/hermes/ec2-setup.md`. The connection guide in the separate my-mvp project is not this project's setup guide. In short:
 
-- **Hermes Agent** (Docker, one EC2 box) runs the loop. Its gateway talks to field and loan officers on Telegram and to borrowers by SMS via Twilio (Messenger later). This conflicts with ADR 0001 (deterministic loop) and the pilot spec (no real borrower channel; no model-chosen tool calls), so it needs a new ADR before it is built. Draft: `docs/adr/0005-hermes-telegram-officer-runtime.md` (proposed, not yet accepted). Allowlisted users only. Memory off. Skill and `SOUL.md` edits need sign-off. Outbound traffic only to OpenCode, Telegram and Twilio.
-- **Our MCP server (Go)** is the agent's only door to data. It holds no business logic; it wraps the app and logs every call in the case engine.
+- **Hermes Agent** (one EC2 box) is an **officer assistant** on Telegram (ADR 0005). It does not run the loan-file loop (ADR 0001 stands), does not talk to borrowers (no SMS channel yet), and does not record decisions. Allowlisted officers only. Its own tools (terminal, files, code, browser, web, memory, skills, delegation, cron) are off. Its API server is off, so no inbound port is open. Skill and `SOUL.md` edits need sign-off. Model: Solar Mini 4 (ADR 0005 decision 1). Outbound traffic only to Solar Mini 4's API provider, Telegram and the app's Vercel URL.
+- **Our MCP server (Go, `ruri-bot/mcp-server`)** is the agent's only door to data. It holds no business logic; it wraps the app's routes, writes every call to its audit log, and its core-banking reads and Case policy searches are logged on the Case timeline. Built: the six read tools (eval case 24). Demo access signs in as one officer account (ADR 0005 decision 2).
   - Read: `get_customer`, `get_loan_history`, `get_deposit_summary`, `search_policy`, `get_case`, `check_completeness`, `extract_document`.
   - Write, officer-approved: `attach_document`, `update_checklist`, `draft_loan_packet`, `queue_borrower_sms`.
   - **No tool for:** approve, decline, score, or writing to the core.
-- **Cron:** 1am core import (plain script, no AI), 7am officer digest, 2pm chaser list. Digests list facts only; no ranking.
+- **Cron:** 1am core import (plain script, no AI), 7am officer digest (`GET /v2/cron/digest`), 2pm chaser list (`GET /v2/cron/chaser`). Plain scheduled routes, no model, not run by Hermes. Digests list facts only; no ranking.
 - **Officer decision** stays on the teller screen (browser), through the existing officer-decision endpoint. The MCP server never proxies it.
 
 ---

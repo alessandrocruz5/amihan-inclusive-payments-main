@@ -12,6 +12,7 @@ it, officer routes fail closed. Locally, a random one is made per process (sessi
 Rotating SESSION_SECRET signs every officer out.
 """
 import base64
+import logging
 import hashlib
 import hmac
 import os
@@ -19,7 +20,8 @@ import re
 import secrets
 import time
 
-from fastapi import APIRouter, Form
+from fastapi import APIRouter, Form, HTTPException
+from pydantic import BaseModel, ConfigDict
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 
@@ -42,11 +44,12 @@ OFFICER_CASE_RE = re.compile(r"/v2/engine/cases/[^/]+/(officer-view|officer-deci
                              r"|messages/[^/]+/(send|cancel|review)|replies/[^/]+/translate|core/(customer|loans|deposits))")
 
 router = APIRouter()
+log = logging.getLogger("gate")
 _LOCAL_SECRET = secrets.token_urlsafe(32)  # used only off Vercel, when SESSION_SECRET is not set
 
 
 def needs_officer(method: str, path: str) -> bool:
-    if path in OFFICER_PAGES or path in ("/v2/queue", "/v2/chaser-list") or path.startswith(("/v2/metrics", "/v2/policy/", "/v2/autonomy")):
+    if path in OFFICER_PAGES or path in ("/v2/queue", "/v2/chaser-list")             or path.startswith(("/v2/metrics", "/v2/policy/", "/v2/autonomy", "/v2/officer/")):
         return True
     if method == "GET" and path == "/v2/engine/cases":
         return True
@@ -163,6 +166,48 @@ def login(request: Request, username: str = Form(""), password: str = Form("")):
     resp.set_cookie(COOKIE, make_token(account.username), max_age=SESSION_SECONDS, path="/",
                     httponly=True, samesite="lax", secure=_secure(request))
     return resp
+
+
+class PasswordChange(BaseModel):
+    """No username: only the signed-in officer's own account can change."""
+    model_config = ConfigDict(extra="forbid")
+    current_password: str
+    new_password: str
+
+
+def _officer_or_401(request: Request) -> str:
+    who = officer_for_token(request.cookies.get(COOKIE))
+    if not who:  # the gate already refuses; this keeps the routes closed if the gate changes
+        raise HTTPException(401, "Sign in as a loan officer to use this.")
+    return who
+
+
+@router.get("/v2/officer/me")
+def officer_me(request: Request):
+    return {"username": _officer_or_401(request)}
+
+
+@router.post("/v2/officer/password")
+def officer_change_password(request: Request, body: PasswordChange):
+    """The signed-in officer changes their own password (eval case 28). The current password is
+    checked first; the new one follows the account rule and must differ. Passwords are never
+    returned or logged. The officer's session stays signed in."""
+    who = _officer_or_401(request)
+    store = officers.from_env()
+    account = store.get(who) if store else None
+    if account is None or account.disabled:
+        raise HTTPException(401, "Sign in as a loan officer to use this.")
+    if not officers.verify_password(body.current_password, account.password_hash):
+        raise HTTPException(400, "The current password is not right.")
+    if len(body.new_password) < officers.MIN_PASSWORD:
+        raise HTTPException(400, f"The new password needs at least {officers.MIN_PASSWORD} characters.")
+    if body.new_password == body.current_password:
+        raise HTTPException(400, "The new password must be different from the current one.")
+    store.set_password(who, officers.hash_password(body.new_password))
+    # warning level: the app sets no log config, so only warnings reach the log (Vercel included);
+    # an account change is a security event and must be on record (Hard rule 8). Never the password.
+    log.warning("account: officer %s changed their password", who)
+    return {"changed": True}
 
 
 @router.post("/logout")

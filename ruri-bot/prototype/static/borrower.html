@@ -222,16 +222,26 @@ async function loadApply() {
     prefill();
   } catch (e) { $('err').textContent = 'Could not load synthetic borrowers: ' + e.message; }
 }
-$('applyWho').onchange = prefill;
-$('applyLang').onchange = prefill;
+// One retry key per application: sending again after an error reuses it, so the bank gets one
+// Case, not two. Changing who, the language or the message makes it a new application.
+let applyKey = null;
+function newKey() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+$('applyWho').onchange = () => { applyKey = null; prefill(); };
+$('applyLang').onchange = () => { applyKey = null; prefill(); };
+$('applyText').oninput = () => { applyKey = null; };
 $('sendApply').onclick = async () => {
   const text = $('applyText').value.trim();
   $('err').textContent = '';
   if (!text) { $('err').textContent = 'Write a short message to the bank first.'; return; }
+  applyKey = applyKey || newKey();
   busy(true);
   try {
     const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_case: $('applyWho').value, language: $('applyLang').value || null, application_text: text, channel: 'chat' }) });
+      body: JSON.stringify({ sample_case: $('applyWho').value, language: $('applyLang').value || null, application_text: text, channel: 'chat', retry_key: applyKey }) });
+    applyKey = null;
     history.replaceState(null, '', '/borrower?case=' + encodeURIComponent(j.engine_case_id));
     show(j);
   } catch (e) { $('err').textContent = e.message; }

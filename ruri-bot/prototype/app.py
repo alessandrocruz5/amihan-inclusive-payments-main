@@ -786,6 +786,9 @@ class OpenCaseRequest(BaseModel):
     # screen leaves it out. Logged as written on the Case timeline, never rewritten.
     application_text: Optional[str] = Field(None, max_length=1000)
     channel: Literal["chat", "sms"] = "chat"
+    # one per submission, made by the client: a retry with the same key gets the same Case back
+    # instead of a second one (CLAUDE.md "No duplicates"). Optional; without it every call opens a Case.
+    retry_key: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 
 class OfficerViewRequest(BaseModel):
@@ -813,7 +816,8 @@ def engine_open(request: Request, body: OpenCaseRequest):
     msg_mode = "live" if mode() == "live" else "offline"
     st = with_live_budget(request, _engine_call, eng.open_case, body.sample_case, language=body.language,
                           reader=v2_reader(), message_mode=msg_mode,
-                          application_text=body.application_text, channel=body.channel)
+                          application_text=body.application_text, channel=body.channel,
+                          retry_key=body.retry_key)
     resp = _engine_view(st)
     resp.status_code = 201
     return resp

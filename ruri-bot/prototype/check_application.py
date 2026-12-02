@@ -107,7 +107,7 @@ try:
     from fastapi.testclient import TestClient
     import app as app_mod
     c = TestClient(app_mod.app)
-    r = c.post("/v2/engine/cases", json={"sample_case": "C01", "application_text": TEXT})
+    r = c.post("/v2/engine/cases", json={"sample_case": "C01", "application_text": TEXT, "synthetic_ack": True})
     check(r.status_code == 201, f"http: status {r.status_code} {r.text[:200]}")
     if r.status_code == 201:
         j = r.json()
@@ -115,7 +115,7 @@ try:
         check(j["application"] and j["application"]["text"] == TEXT, "http: application returned as written")
         g = c.get("/v2/engine/cases/" + j["engine_case_id"]).json()
         check(g["application"]["text"] == TEXT, "http: application on reload")
-    r = c.post("/v2/engine/cases", json={"sample_case": "C01", "application_text": "x" * 1001})
+    r = c.post("/v2/engine/cases", json={"sample_case": "C01", "application_text": "x" * 1001, "synthetic_ack": True})
     check(r.status_code == 422, f"http: over-long application {r.status_code}")
     r = c.post("/v2/engine/cases", json={"sample_case": "C01"})
     check(r.status_code == 201 and r.json()["application"] is None

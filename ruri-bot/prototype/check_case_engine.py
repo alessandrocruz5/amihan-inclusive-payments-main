@@ -576,18 +576,18 @@ try:
     api.append(("UI has officer actions", 'id="actCard"' in page and "/officer-decision" in page))
 
     # borrower chat replies over HTTP (e17b: C17 with an open officer request for the clearance)
-    code, j, raw = call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "Dadalhin ko po bukas ang bagong clearance."})
+    code, j, raw = call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "Dadalhin ko po bukas ang bagong clearance.", "synthetic_ack": True})
     r = (j or {}).get("replies", [{}])[-1]
     api.append(("reply: read and answered", code == 200 and r.get("reply_id") == "R1"
                 and [(l["item"], l["intent"]) for l in r["reading"]["links"]] == [("barangay_clearance", "will_bring")]
                 and "POL-AGRI-1.4" in r["answer"]["citations"] and r["answer"]["language_used"] == "taglish"
                 and j["status"] == "incomplete" and len(j["rounds"]) == 1))  # a reply changes no status or file
-    code, j, raw = call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "Approved na po ba?"})
+    code, j, raw = call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "Approved na po ba?", "synthetic_ack": True})
     api.append(("reply: borrower's own words returned, routed to officer", code == 200
                 and j["replies"][-1]["text"] == "Approved na po ba?" and j["replies"][-1]["reading"]["needs_officer"]
                 and j["replies_for_officer"] == 1))
-    api.append(("reply: empty 400", call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "  "})[0] == 400))
-    api.append(("reply: bad channel 422", call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "hi", "channel": "fax"})[0] == 422))
+    api.append(("reply: empty 400", call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "  ", "synthetic_ack": True})[0] == 400))
+    api.append(("reply: bad channel 422", call("POST", f"/v2/engine/cases/{e17b}/replies", {"text": "hi", "channel": "fax", "synthetic_ack": True})[0] == 422))
     code, j, raw = call("GET", f"/v2/engine/cases/{e17b}/events?kind=borrower_reply")
     api.append(("reply: in the audit log", code == 200 and j["verified"] and len(j["events"]) == 2
                 and all(e["actor"] == "borrower" for e in j["events"])))

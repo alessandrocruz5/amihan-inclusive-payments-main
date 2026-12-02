@@ -29,7 +29,12 @@ COOKIE = "ruri_officer"
 SESSION_SECONDS = 10 * 3600  # one working day
 OPEN_PATHS = {"/login", "/healthz", "/logout", "/borrower", "/status"}
 # Static files a borrower or the sign-in page needs. Any other static file is officer-only.
-OPEN_STATIC = {"/static/ruri.css", "/static/ruri.js", "/static/borrower.html"}
+OPEN_STATIC = {"/static/ruri.css", "/static/ruri.js", "/static/borrower.html",
+               # the Borrower view's Higala look: its stylesheet and self-hosted fonts
+               "/static/higala-base.css", "/static/higala.css",
+               *(f"/static/fonts/{name}.woff2" for name in (
+                   "poppins-600-latin", "poppins-600-latin-ext", "poppins-700-latin", "poppins-700-latin-ext",
+                   "hanken-grotesk-latin", "hanken-grotesk-latin-ext"))}
 OFFICER_PAGES = {"/", "/static/officer.html"}
 # Officer-only API: the queue, all-Case metrics and policy routes, and per-Case officer actions.
 # A Case's own read and the borrower's create, upload and reply routes stay open.

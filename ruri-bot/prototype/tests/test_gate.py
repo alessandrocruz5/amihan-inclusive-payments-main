@@ -54,6 +54,22 @@ def test_borrower_view_and_borrower_routes_stay_open(officer, client):
     assert client.post("/v2/engine/cases/C01-x/replies", json={"text": "hi"}).status_code != 401
 
 
+def test_every_stylesheet_and_font_the_borrower_view_loads_is_open(officer, client):
+    """A signed-out borrower gets the whole Higala look: no file the page links to is refused."""
+    import re
+    page = client.get("/borrower").text
+    sheets = re.findall(r'href="(/static/[^"]+\.css)"', page)
+    links = list(sheets)
+    for url in sheets:  # and every font each linked stylesheet loads
+        css = client.get(url)
+        assert css.status_code == 200, url
+        links += re.findall(r'url\("(/static/[^"]+)"\)', css.text)
+    assert {"/static/higala-base.css", "/static/higala.css"} <= set(links) and any(u.endswith(".woff2") for u in links)
+    for url in links:
+        assert client.get(url).status_code == 200, url
+    assert client.get("/static/officer.html", follow_redirects=False).status_code != 200  # still officer-only
+
+
 def test_sign_in_page_and_health_check_are_open(officer, client):
     r = client.get("/login")
     assert r.status_code == 200 and 'name="password"' in r.text and 'name="username"' in r.text

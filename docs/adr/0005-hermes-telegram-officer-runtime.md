@@ -22,7 +22,7 @@ The team wants a demo runtime people can use from a phone: Hermes Agent on one E
 
 - **The app calls Hermes as its chat brain** (Hermes's OpenAI-compatible API, as in CONNECT.md option 2b): rejected. A model would write borrower replies, breaking ADR 0001 and Hard rules 5 and 7 (scope rules in `SOUL.md` are instructions, not limits). It would also require exposing Hermes to the internet: Vercel functions have no fixed outbound IP, so the API port cannot be opened to the app alone.
 - **Hermes runs the whole loan-file loop with model-chosen tools**: rejected. That is a reversal of ADR 0001, and the pilot is scored on reproducible results and a replayable audit trail.
-- **Hermes talks to borrowers by SMS (Twilio)**: deferred. The pilot spec has no real borrower channel, and borrower messages must stay deterministic and cited. If a borrower channel is added, it is a bridge with no model that posts to the existing replies route.
+- **Hermes talks to borrowers by SMS (Twilio)**: deferred. The pilot spec has no real borrower channel, and borrower messages must stay deterministic and cited. If a borrower channel is added, it is a bridge with no model that posts to the existing replies route. When it is, ADR 0004 (supervised autonomy for borrower follow-up) sets which follow-up messages may go out without a per-message officer confirmation; this ADR does not change that.
 - **No Hermes; a plain Telegram bot calling the app directly**: kept as the fallback if Hermes cannot be scoped tightly enough. It needs no model, but answers only fixed commands.
 
 ## Consequences

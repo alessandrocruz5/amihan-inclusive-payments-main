@@ -73,7 +73,7 @@ Preserve existing RuriBot demo functionality while organizing new code cleanly i
 ### Demo runtime: Hermes (planned, not built)
 Full design and setup: the Hermes connection guide (`docs/hermes-telegram/connection-guide.md`, revision 3). In short:
 
-- **Hermes Agent** (Docker, one EC2 box) runs the loop. Its gateway talks to field and loan officers on Telegram and to borrowers by SMS via Twilio (Messenger later). This conflicts with ADR 0001 (deterministic loop) and the pilot spec (no real borrower channel; no model-chosen tool calls), so it needs a new ADR before it is built. Draft: `docs/adr/0004-hermes-telegram-officer-runtime.md` (proposed, not yet accepted). Allowlisted users only. Memory off. Skill and `SOUL.md` edits need sign-off. Outbound traffic only to OpenCode, Telegram and Twilio.
+- **Hermes Agent** (Docker, one EC2 box) runs the loop. Its gateway talks to field and loan officers on Telegram and to borrowers by SMS via Twilio (Messenger later). This conflicts with ADR 0001 (deterministic loop) and the pilot spec (no real borrower channel; no model-chosen tool calls), so it needs a new ADR before it is built. Draft: `docs/adr/0005-hermes-telegram-officer-runtime.md` (proposed, not yet accepted). Allowlisted users only. Memory off. Skill and `SOUL.md` edits need sign-off. Outbound traffic only to OpenCode, Telegram and Twilio.
 - **Our MCP server (Go)** is the agent's only door to data. It holds no business logic; it wraps the app and logs every call in the case engine.
   - Read: `get_customer`, `get_loan_history`, `get_deposit_summary`, `search_policy`, `get_case`, `check_completeness`, `extract_document`.
   - Write, officer-approved: `attach_document`, `update_checklist`, `draft_loan_packet`, `queue_borrower_sms`.

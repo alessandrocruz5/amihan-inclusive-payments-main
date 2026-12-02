@@ -5,25 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loan officer · RuriBot</title>
 <link rel="stylesheet" href="/static/ruri.css">
+<link rel="stylesheet" href="/static/higala-base.css">
 <style>
   .tabs { display:inline-flex; gap:4px; flex-wrap:wrap; margin:8px 0 20px; padding:5px; background:var(--paper); border-radius:999px; box-shadow:var(--shadow); }
   .tabs button { background:transparent; color:var(--ink-2); border:0; padding:10px 18px; font-weight:600; box-shadow:none; }
   .tabs button:hover { background:var(--paper-2); color:var(--ink); box-shadow:none; }
-  .tabs button[aria-selected=true] { background:var(--ink); color:var(--paper); }
+  .tabs button[aria-selected=true] { background:var(--h-teal-700); color:#fff; }
   .picker { background:var(--paper); border:1px solid rgba(18,18,18,.07); border-radius:var(--r-lg); box-shadow:var(--shadow); padding:20px; margin-bottom:24px; }
   .picker .note { margin:10px 0 0; }
   .split { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); gap:0 clamp(24px, 3vw, 44px); align-items:start; }
   @media (max-width:980px) { .split { grid-template-columns:minmax(0, 1fr); } }
   #lf, .sheet { scroll-margin-top:70px; }
-  .filehead { background:var(--paper); border-radius:var(--r-lg); box-shadow:var(--shadow); border-left:6px solid var(--red); padding:20px 24px 16px; margin-bottom:16px; }
-  .filehead h2 { font-size:clamp(24px, 2.6vw, 32px); font-weight:800; letter-spacing:-.015em; line-height:1.1; margin:0; }
+  .filehead { background:var(--paper); border-radius:var(--r-lg); box-shadow:var(--shadow); border:1px solid var(--hair); padding:20px 24px 16px; margin-bottom:16px; }
+  .filehead h2 { font-size:clamp(24px, 2.6vw, 30px); font-weight:700; letter-spacing:-.015em; line-height:1.15; margin:0; }
   .decision { display:inline-block; margin:12px 0 0; padding:12px 16px; border:1px solid var(--hair); border-radius:var(--r-sm); background:var(--paper-2); color:var(--ink); font-size:14px; }
-  .flag, .reply, .act { border:1px solid var(--hair); border-left-width:4px; border-radius:var(--r-sm); padding:12px 16px; margin-bottom:10px; background:var(--paper); }
-  .flag { border-color:var(--amber); } .flag.tamper { border-color:var(--red-ink); }
+  .flag, .reply, .act { border:1.5px solid var(--hair); border-radius:12px; padding:12px 16px; margin-bottom:10px; background:var(--paper); }
+  .flag { border-color:#f0d29a; background:var(--amber-wash); } .flag.tamper { border-color:#f3b8b2; background:var(--red-wash); }
   .flag .k { margin-bottom:6px; } .flag .k .pill { margin-right:8px; }
-  .reply.officer { border-color:var(--amber); }
+  .reply.officer { border-color:#f0d29a; background:var(--amber-wash); }
   .reply blockquote { margin:6px 0; padding:0 0 0 12px; border-left:1.5px solid var(--hair); font-style:italic; color:var(--ink); }
-  .act.approved { border-color:var(--green); } .act.declined { border-color:var(--red-ink); } .act.more_info_requested { border-color:var(--amber); }
+  .act.approved { border-color:var(--h-teal-100); background:var(--h-teal-050); } .act.declined { border-color:#f3b8b2; background:var(--red-wash); }
+  .act.more_info_requested { border-color:#f0d29a; background:var(--amber-wash); }
   mark { background:var(--red-wash); color:inherit; border-bottom:2px solid var(--red); padding:0 1px; }
   .opts { display:flex; flex-wrap:wrap; gap:8px 20px; margin:4px 0 14px; }
   .opts label, .items label { display:inline-flex; align-items:center; gap:8px; font-weight:400; margin:0; cursor:pointer; color:var(--ink); font-size:15px; }
@@ -37,7 +39,7 @@
   dl dt { font-weight:700; color:var(--ink); margin-top:8px; } dl dd { margin:0; color:var(--ink-2); font-size:14px; }
   .pagefoot { border-top:1px solid var(--band); padding-top:12px; margin-top:16px; }
   #drop { border:1.5px dashed var(--hair); border-radius:var(--r); padding:22px; text-align:center; color:var(--ink-2); margin-top:14px; background:var(--paper-2); }
-  #drop.over { border-style:solid; border-color:var(--red); background:var(--red-wash); }
+  #drop.over { border-style:solid; border-color:var(--h-teal-700); background:var(--h-teal-050); }
   #names { margin:10px 0 0; padding-left:18px; color:var(--ink-2); font-size:14px; text-align:left; }
   .loopneed { margin-bottom:6px; }
   /* the intake queue holds 20 cases: cap it so the opening row stays balanced */
@@ -48,18 +50,51 @@
   .handoff { display:flex; flex-direction:column; gap:2px; margin:4px 0 12px; max-width:60ch; }
   .handoff > span:not(.arrow) { border:1px solid var(--hair); border-radius:var(--r-sm); padding:8px 12px; background:var(--paper-2); font-weight:700; font-size:14px; color:var(--ink); }
   .handoff small { display:block; font-weight:400; color:var(--ink-3); font-size:12.5px; margin-top:2px; }
-  .handoff .you { border:1.5px solid var(--red); background:var(--red-wash); }
+  .handoff .you { border:1.5px solid var(--h-teal-700); background:var(--h-teal-050); }
   .handoff .arrow { padding-left:12px; line-height:1.2; color:var(--ink-3); font-family:var(--mono); }
   label.check { display:flex; gap:10px; align-items:flex-start; font-weight:600; margin:0 0 14px; cursor:pointer; font-size:15px; }
   label.check input { flex:none; margin:1px 0 0; }
   /* cash-flow evidence is not a sign of alteration: drawn neutral, in ink */
-  .flag.cashflow { border-color:var(--ink); }
+  .flag.cashflow { border-color:var(--hair); background:var(--paper-2); }
   /* guided demo */
   #demo { margin-bottom:16px; }
   #demo .step { font-size:12.5px; font-weight:700; color:var(--ink-3); text-transform:uppercase; letter-spacing:.04em; display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin-top:12px; }
-  #demo .stamp { color:var(--red); }
+  #demo .stamp { color:var(--h-teal-800); }
   #demo h3 { margin-top:10px; }
   #demo pre { margin-top:8px; }
+
+  /* Higala's look (shared base: higala-base.css). The officer screen is a work tool: compact, white,
+     teal for actions, amber and red only for things to check. */
+  .tabs { box-shadow:inset 0 0 0 1px var(--hair); }
+  .picker, .sheet { border:1px solid var(--hair); box-shadow:var(--shadow); border-radius:var(--r-lg); }
+  .sheet h2, .picker h2 { font-family:var(--display); font-weight:600; }
+  .num { background:var(--h-teal-050); color:var(--h-teal-800); }
+  .tile { background:var(--h-teal-050); }
+  mark { background:var(--amber-wash); border-bottom-color:var(--amber); }
+  .band .screen { color:rgba(255,255,255,.78); }
+  .band button { height:40px; padding:0 18px; background:rgba(255,255,255,.12); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.28); }
+  .band button:hover { background:rgba(255,255,255,.2); color:#fff; }
+  button.alt, a.btn.alt { background:var(--paper); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--hair); }
+  button.alt:hover, a.btn.alt:hover { background:var(--paper-2); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--ink-3); }
+  button.small { padding:7px 14px; font-size:13.5px; }
+  /* the opening: white and compact, no marketing band */
+  .hero { background:var(--paper); color:var(--ink); border-bottom:1px solid var(--band); }
+  .hero .in { padding-top:clamp(24px, 3.5vw, 40px); padding-bottom:clamp(20px, 3vw, 32px); }
+  .hero h1 { color:var(--ink); font-family:var(--display); font-weight:700; font-size:clamp(28px, 3.6vw, 42px); letter-spacing:-.02em; }
+  .hero .lede { color:var(--ink-2); }
+  .hero .lede b { color:var(--ink); }
+  .hero .cta button { background:var(--h-teal-700); color:#fff; box-shadow:none; }
+  .hero .cta button:hover { background:var(--h-teal-800); color:#fff; }
+  .hero .cta a.link { color:var(--h-teal-800); }
+  .hero :focus-visible { outline:none; box-shadow:var(--ring); }
+  .looptiles .t { background:var(--paper); box-shadow:none; border:1px solid var(--hair); }
+  .looptiles .t i { background:var(--h-teal-050); color:var(--h-teal-800); }
+  .looptiles .t b { letter-spacing:.02em; text-transform:none; font-size:14.5px; font-family:var(--display); font-weight:600; }
+  .looptiles .t span { color:var(--ink-3); }
+  .looptiles .t.person { background:var(--h-teal-700); border-color:var(--h-teal-700); }
+  .looptiles .t.person i { background:rgba(255,255,255,.2); color:#fff; }
+  .trust { border-top-color:var(--band); color:var(--ink-2); }
+  .trust span::before { color:var(--h-teal-700); }
 </style>
 <script>
 // Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
@@ -81,9 +116,8 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 <section class="hero" aria-labelledby="hHero">
   <div class="in">
     <div>
-      <p class="eyebrow">Loan file assembly for <b>rural banks and cooperatives</b></p>
       <h1 id="hHero">Agri loan files, complete in one visit.</h1>
-      <p class="lede">RuriBot collects every document in one visit, checks it, and hands a <b>cited Loan file</b> to the loan officer. Only a person records the Officer decision.</p>
+      <p class="lede">Loan file assembly for rural banks and cooperatives. RuriBot collects every document in one visit, checks it, and hands a <b>cited Loan file</b> to the loan officer. Only a person records the Officer decision.</p>
       <div class="cta">
         <button id="heroDemo" type="button">Start the guided demo</button>
         <a class="link" href="#picker">Open a synthetic case →</a>

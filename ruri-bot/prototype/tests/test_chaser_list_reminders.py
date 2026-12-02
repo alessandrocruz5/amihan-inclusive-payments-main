@@ -1,4 +1,4 @@
-"""Eval case 20: the chaser list and the reminder run agree (ADR 0004, proposed; fork build).
+"""Eval case 21: the chaser list and the reminder run agree (ADR 0004, proposed; fork build).
 
 The scheduled reminder run (chaser.py) reminds only the Cases on the officer's chaser list: no
 decision yet, something outstanding, and a borrower silent for remind_after_silent_days

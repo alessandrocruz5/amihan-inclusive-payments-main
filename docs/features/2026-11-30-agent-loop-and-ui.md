@@ -241,8 +241,9 @@ Status on 2026-12-02 (CI, Linux, file store and Postgres):
   (2) a Google service account that the app writes with (needs a Google Cloud setup). Not built; the
   MCP Sheets connector cannot run on a schedule or from the app.
 
-1. **Timed follow-up.** The agent acts only when the borrower replies or uploads; nothing chases a
-   silent borrower. The diagram's follow-up row expects it. Next item.
+1. **Timed follow-up (partly closed 2026-12-02).** The officer now has a chaser list: open Cases whose
+   borrower has been silent for N days, with what is still outstanding (`GET /v2/chaser-list`, officer only).
+   Nothing is sent to borrowers. Automatic reminders still wait on ADR 0004 (proposed).
 2. **Higala integration.** There is only the officer's confirmation checkbox. Nothing is sent to or
    received from Higala.
 3. **BSP circulars.** None are loaded, so policy search covers the synthetic manual only.

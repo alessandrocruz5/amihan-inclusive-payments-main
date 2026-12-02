@@ -46,7 +46,7 @@ _LOCAL_SECRET = secrets.token_urlsafe(32)  # used only off Vercel, when SESSION_
 
 
 def needs_officer(method: str, path: str) -> bool:
-    if path in OFFICER_PAGES or path == "/v2/queue" or path.startswith(("/v2/metrics", "/v2/policy/", "/v2/autonomy")):
+    if path in OFFICER_PAGES or path in ("/v2/queue", "/v2/chaser-list") or path.startswith(("/v2/metrics", "/v2/policy/", "/v2/autonomy")):
         return True
     if method == "GET" and path == "/v2/engine/cases":
         return True

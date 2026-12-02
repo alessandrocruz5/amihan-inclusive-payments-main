@@ -1,6 +1,6 @@
 # CLAUDE.md — RuriBot: Loan File Assembly Agent (Idea A)
 
-**Team notes version 3.1 · 1 Dec 2026** (by Aed). If a teammate asks which version you have, answer with this line.
+**Team notes version 3.2 · 2 Dec 2026** (by Aed; 3.2 edits by Jhonar). If a teammate asks which version you have, answer with this line.
 
 ---
 
@@ -54,8 +54,8 @@ If a request conflicts with a Hard rule, **stop and tell the user** instead of d
 | A record is not found | Answer "no record found"; never guess |
 | The model is unavailable | Manual path; the file can still be completed |
 | The model says "the officer approved" | Ignored: writes apply only on an out-of-band officer confirmation |
-| An unknown person messages the bot | Gateway denies by default; only allowlisted test IDs get answers |
-| A borrower's SMS reply is never recorded | Every reply is stored on the Case timeline, in the borrower's own words, before the agent reads it |
+| An unknown person messages the bot *(planned, Hermes)* | Gateway denies by default; only allowlisted test IDs get answers |
+| A borrower's SMS reply is never recorded *(planned, Hermes)* | Every reply is stored on the Case timeline, in the borrower's own words, before the agent reads it. Today this applies to replies typed in the simulated Borrower view; there is no SMS channel yet. |
 
 ---
 
@@ -64,16 +64,17 @@ If a request conflicts with a Hard rule, **stop and tell the user** instead of d
 ### Base solution layers (`ruri-bot/prototype/`, exists)
 Preserve existing RuriBot demo functionality while organizing new code cleanly into these layers:
 
-- **Input:** Borrower application payload, uploaded document images/PDFs, and borrower chat replies (English, Tagalog, Cebuano, Ilocano, Hiligaynon, and Taglish).
+- **Input:** Borrower application payload, uploaded document images/PDFs, and borrower chat replies (English, Tagalog, Cebuano, Ilocano, Hiligaynon, and Taglish). Borrower messages have templates for English, Tagalog, Cebuano and Taglish only; Ilocano and Hiligaynon fall back to Tagalog and are marked for officer review.
 - **Lookup (`lookup`):** Exact queries for borrower record, deposits, and past loans. Policy retrieval for product-specific checklists and lending rules.
 - **Process (`process`):** Single-document extraction (document type, legibility, full name, address, dates, expiry, amounts). Cross-document verification (name/address/amount consistency). Plausibility and tamper checks (mismatched fonts, altered dates/amounts, expired IDs, unrelated files). Completeness check against the retrieved checklist.
 - **Solution (`solution`):** Borrower gap-list message generator (localized, polite, one visit to bring everything). Structured Loan File assembler (applicant overview, document verification table, cash-flow evidence note, risk/anomaly flags, cited policy rules).
-- **Case Engine & Officer UI (`case_engine` / `ui`):** Immutable, hash-chained case timeline / audit log. Borrower chat and upload screen, and Loan Officer queue (`Approve`, `Decline`, `Request More Info`). Only the officer screen writes approve / decline / ask_for_more.
+- **Case Engine & Officer UI (`case_engine` / `ui`):** Immutable, hash-chained case timeline / audit log. Borrower chat and upload screen (the simulated Borrower view), and the Loan officer queue. *(Updated in 3.2.)* The Officer decision is exactly one of `approved`, `declined`, `more_info_requested` (shown as Approved, Declined, More info requested; see `GLOSSARY.md`). Only the officer screen records it.
+- **Access (ADR 0003)** *(updated in 3.2)*: Loan officers sign in with their own accounts (`gate.py`, `officers.py`; passwords stored as salted scrypt hashes). Officer screens and officer-only routes (queue, Case list, metrics, policy search, officer view, decision, timeline) require a signed session cookie (`SESSION_SECRET`, one working day). The simulated Borrower view and the borrower's own routes are open; usage caps and the synthetic-data notice are the only guard there, so revisit before any real borrower uses the app. `DEMO_PASSWORD` (ADR 0002) no longer gates anything.
 
 ### Demo runtime: Hermes (planned, not built)
 Full design and setup: the Hermes connection guide (`docs/hermes-telegram/connection-guide.md`, revision 3). In short:
 
-- **Hermes Agent** (Docker, one EC2 box) runs the loop. Its gateway talks to field and loan officers on Telegram and to borrowers by SMS via Twilio (Messenger later). This conflicts with ADR 0001 (deterministic loop) and the pilot spec (no real borrower channel; no model-chosen tool calls), so it needs a new ADR before it is built. Allowlisted users only. Memory off. Skill and `SOUL.md` edits need sign-off. Outbound traffic only to OpenCode, Telegram and Twilio.
+- **Hermes Agent** (Docker, one EC2 box) runs the loop. Its gateway talks to field and loan officers on Telegram and to borrowers by SMS via Twilio (Messenger later). This conflicts with ADR 0001 (deterministic loop) and the pilot spec (no real borrower channel; no model-chosen tool calls), so it needs a new ADR before it is built. Draft: `docs/adr/0005-hermes-telegram-officer-runtime.md` (proposed, not yet accepted). Allowlisted users only. Memory off. Skill and `SOUL.md` edits need sign-off. Outbound traffic only to OpenCode, Telegram and Twilio.
 - **Our MCP server (Go)** is the agent's only door to data. It holds no business logic; it wraps the app and logs every call in the case engine.
   - Read: `get_customer`, `get_loan_history`, `get_deposit_summary`, `search_policy`, `get_case`, `check_completeness`, `extract_document`.
   - Write, officer-approved: `attach_document`, `update_checklist`, `draft_loan_packet`, `queue_borrower_sms`.
@@ -95,7 +96,7 @@ Each teammate names their own functions, files, and folders. The team notes give
 ## Project Facts
 - Part of the pilot: whole RuriBot prototype (`ruri-bot/prototype`). *Confirm if this project is only one part.*
 - Run the app: `DEMO_OFFLINE=1 .venv/bin/python -m uvicorn app:app --port 8000` from `ruri-bot/prototype` (Windows: `.venv/Scripts/python`).
-- Run evals: `DEMO_OFFLINE=1 .venv/bin/python -m pytest -q` (Windows: `.venv/Scripts/python`). Offline check scripts are listed in `evals.md`. Last full run: **failing** (3 failed, 43 errors, not yet investigated).
+- Run evals: `DEMO_OFFLINE=1 .venv/bin/python -m pytest -q` (Windows: `.venv/Scripts/python`). Offline check scripts are listed in `evals.md`. Last full run: **passing** (CI on Linux + Postgres, 2026-12-02: 274 passed, 0 skipped; Windows, 2026-12-01: 257 passed). On Windows, the `anthropic` SDK fails to import from a venv at a deep path (over 260 characters) unless long paths are enabled; use a short-path venv (see `evals.md` section 1).
 - Eval cases live in: `evals.md` (check scripts), `ruri-bot/prototype/samples/` (6-document demo), `ruri-bot/prototype/samples_20/` (20 synthetic cases).
 - Talks to other parts through: the FastAPI endpoints in `app.py` today; the MCP server (Go) once the Hermes runtime is built. *Confirm the contract with the team.*
 - Secrets: in environment variables or `~/.hermes/.env`, never in git. `.cursor/mcp.json` is git-ignored because it holds OAuth client secrets.

@@ -96,7 +96,7 @@ tags: [plan, borrower-view, voice, accessibility]
 | `P/static/borrower.html` | M | **Listen** button on each bank message and on the summary, using on-phone speech synthesis in the message's language; hidden when no voice exists | R5, D4 | 02 |
 | `P/static/borrower.html` | M | The Stop / sending-hours note, photos and reminders placed in the chat flow | R1 | 03 |
 | `docs/research/2026-12-voice-support.md` | C | What works where: speech recognition and read-aloud per language on typical pilot phones (Android Chrome, iOS Safari), and where audio goes | R5, R6 | 04 |
-| `docs/adr/0005-borrower-voice-and-translation.md` | C | The decision on voice input and officer translation for demos (D5–D7) | Gate v2 | 04 |
+| `docs/adr/0006-borrower-voice-and-translation.md` | C | The decision on voice input and officer translation for demos (D5–D7) | Gate v2 | 04 |
 | `P/static/borrower.html` | M | Mic button (demo mode only): speech fills the reply box to check before Send; the acknowledgement shown first | R6, D5, D7 | 05 |
 | `P/app.py`, `P/case_engine.py` | M | Reply payload accepts `input: "text" \| "voice"` (shape-checked, logged); nothing else changes | R6, D5 | 05 |
 | `P/translate.py` | C | Claude translation of a reply for officers, after masking; validated; offline returns "needs live mode" | R7, D6 | 06 |
@@ -136,7 +136,7 @@ tags: [plan, borrower-view, voice, accessibility]
 | 01 | One-chat Borrower view with pinned summary and photo attach | sonnet | high | — | `borrower.html`, `higala.css`, tests |
 | 02 | Listen (read aloud on the phone) | sonnet | medium | 01 | `borrower.html` |
 | 03 | Fold Stop, sending hours and reminders into the chat flow; regression B10 | sonnet | medium | 01 | `borrower.html`, tests |
-| 04 | Research voice support per language and phone; draft ADR 0005 | opus | medium | 01 | `docs/research/…`, `docs/adr/0005-…` |
+| 04 | Research voice support per language and phone; draft ADR 0006 | opus | medium | 01 | `docs/research/…`, `docs/adr/0006-…` |
 | 05 | Talk to reply (demo only) | sonnet | high | 04, ADR accepted | `borrower.html`, `app.py`, `case_engine.py`, tests |
 | 06 | Translation for officers | opus | high | 04, ADR accepted | `translate.py`, `app.py`, `officer.html`, tests |
 | 07 | **v3:** real voice through the approved service | opus | high | compliance, bank approval, ADR | to be planned |
@@ -158,7 +158,7 @@ tags: [plan, borrower-view, voice, accessibility]
   - **Tap replies** sit above the text box. The sending-hours note and Stop sit under the chat.
   - **Listen:** reads bank messages and the summary aloud, using only voices the phone runs itself; it is hidden when there is no such voice for the language. The macOS test machine has local English voices but no Filipino one, so Listen showed for English messages and hid for Tagalog. Clause codes are skipped when reading.
   - **Tests:** B1–B5 and B10 in `tests/test_borrower_chat.py`; 351 pass. Reading aloud itself was checked in a browser.
-- 2026-12-02: v2 (prompts 04–06) built on `feature/borrower-chat-v2`, with ADR 0005 **proposed** (fork; not accepted by the team yet):
+- 2026-12-02: v2 (prompts 04–06) built on `feature/borrower-chat-v2`, with ADR 0006 **proposed** (fork; not accepted by the team yet):
   - **Research:** `docs/research/2026-12-voice-support.md`. Chrome's speech recognition sends audio to Google unless on-device recognition (`processLocally`) is available for the language. Google lists `fil-PH` and `ceb-PH`; nothing confirms Ilocano or Hiligaynon.
   - **Talk to reply:**
     - The mic sits beside the camera, for English, Filipino (Tagalog and Taglish) and Cebuano only.

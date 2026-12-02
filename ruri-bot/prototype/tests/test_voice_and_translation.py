@@ -1,4 +1,4 @@
-"""Chat plan v2 (ADR 0005, proposed): talk to reply and officer translation, test data only.
+"""Chat plan v2 (ADR 0006, proposed): talk to reply and officer translation, test data only.
 
 B6 a spoken reply needs the synthetic acknowledgement and is logged as voice; B7 the mic only
 listens after that box is ticked, and not for Ilocano or Hiligaynon; B8 translation is

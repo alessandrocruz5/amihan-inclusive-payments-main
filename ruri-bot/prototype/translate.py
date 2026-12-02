@@ -1,4 +1,4 @@
-"""Translation of a borrower's reply for a loan officer (ADR 0005, proposed; chat plan prompt 06).
+"""Translation of a borrower's reply for a loan officer (ADR 0006, proposed; chat plan prompt 06).
 
 Asked for by a signed-in officer, shown under the borrower's exact words, never instead of them,
 and never read for facts: amounts, dates and checklist results still come from documents and code

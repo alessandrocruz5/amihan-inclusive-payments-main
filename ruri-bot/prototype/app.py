@@ -30,7 +30,7 @@ import yaml
 import caps
 import gate
 import model_usage
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
@@ -944,6 +944,16 @@ def engine_policy_search(case_id: str, body: OfficerSearchRequest):
     eng, _ = _engine()
     res = _engine_call(eng.record_officer_search, case_id, body.officer, body.q, k=max(1, min(body.k, 20)))
     return res.model_dump(mode="json")
+
+
+@app.get("/v2/chaser-list")
+def v2_chaser_list(silent_days: int = Query(3, ge=0, le=365)):
+    """Officer-only (gate.py): open Cases whose borrower has been silent for `silent_days` days or
+    more, with what is still outstanding and its clause citations. Facts only; sends and writes nothing."""
+    from lookup import PH_TZ
+    eng, _ = _engine()
+    rows = eng.chaser_list(datetime.now(PH_TZ), silent_days=silent_days)
+    return {"silent_days": silent_days, "cases": rows}
 
 
 @app.get("/v2/metrics")

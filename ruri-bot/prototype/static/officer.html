@@ -187,6 +187,14 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
           <tbody id="queue"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
         <p class="note">Statuses come from the synthetic sidecars (no API calls). Click a row to open a new case for it.</p>
       </section>
+      <section class="sheet" aria-labelledby="hChasers">
+        <h2 id="hChasers">Chaser list: silent borrowers</h2>
+        <p class="note">Open cases with items still outstanding and no decision yet, whose borrower has been silent for the chosen number of days. Facts only; nothing is sent to the borrower.</p>
+        <label class="note" for="silentDays">Silent for at least</label>
+        <input id="silentDays" type="number" min="0" max="365" value="3" style="width:5em"> <span class="note">days</span>
+        <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Days silent</th><th>Still outstanding (clause)</th><th class="hide-sm">Last borrower event</th></tr></thead>
+          <tbody id="chasers"><tr><td colspan="5" class="note">Loading...</td></tr></tbody></table></div>
+      </section>
     </div>
 
     <div id="lf" hidden>
@@ -387,7 +395,7 @@ getJSON('/v2/cases').then(j => {
   });
   deepLink();
 }).catch(e => $('v2err').textContent = 'Could not load cases: ' + e.message);
-loadQueue(); loadSessions();
+loadQueue(); loadSessions(); loadChasers();
 
 // Deep links for demos: ?open=<engine case id> reviews an existing case (the Borrower view links back here);
 // ?case=C12&lang=ceb&view=audit|metrics|v1&visit=1 opens a new case (and runs its sample return visit).
@@ -439,6 +447,23 @@ async function logOfficerView() {
     renderOfficer(); loadSessions();
   } catch (e) { $('v2err').textContent = e.message; }
 }
+
+async function loadChasers() {
+  const tb = $('chasers');
+  const days = Math.max(0, Math.min(365, parseInt($('silentDays').value, 10) || 0));
+  try {
+    const j = await getJSON('/v2/chaser-list?silent_days=' + days); tb.replaceChildren();
+    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No silent borrowers with items outstanding.', 'note').colSpan = 5; tb.appendChild(tr); return; }
+    j.cases.forEach(c => {
+      const tr = el('tr');
+      cell(tr, c.case_id); cell(tr, c.applicant); cell(tr, String(c.days_silent));
+      cell(tr, c.open_items.map(i => i.item + ' (' + i.clauses.join(', ') + ')').join('; '));
+      cell(tr, c.last_borrower_event.replace('T', ' ').slice(0, 16), 'hide-sm');
+      tb.appendChild(tr);
+    });
+  } catch (e) { tb.replaceChildren(); const tr = el('tr'); cell(tr, 'Could not load the chaser list: ' + e.message).colSpan = 5; tb.appendChild(tr); }
+}
+$('silentDays').onchange = loadChasers;
 
 async function loadSessions() {
   const tb = $('sessions');

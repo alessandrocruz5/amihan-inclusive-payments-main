@@ -1390,10 +1390,16 @@ class CaseEngine:
                 return e.payload["loan_file_markdown"]
         raise KeyError("no loan file yet")
 
-    def chaser_list(self, now: datetime, silent_days: int = 3) -> list[dict]:
+    def chaser_list(self, now: datetime, silent_days: Optional[int] = None) -> list[dict]:
         """Officer's chaser list: open Cases whose borrower has been silent for `silent_days` or more,
         with something still outstanding and no officer decision yet. Facts only, in Case order, read
-        from each timeline (CLAUDE.md Hard rules 1, 2, 5). Nothing is sent and nothing is written."""
+        from each timeline (CLAUDE.md Hard rules 1, 2, 5). Nothing is sent and nothing is written.
+
+        The same list decides who the scheduled reminder run reminds (chaser.py), so an officer sees
+        exactly who the agent would chase. `silent_days` defaults to autonomy.yaml's
+        remind_after_silent_days. Each row's `follow_up` shows where that chasing stands."""
+        if silent_days is None:
+            silent_days = autonomy.policy().silent_days
         if silent_days < 0:
             raise ValueError("silent_days must be 0 or more")
         rows = []
@@ -1417,8 +1423,24 @@ class CaseEngine:
                          "last_borrower_event": last.isoformat(timespec="seconds"),
                          "open_items": [{"item": it.key, "clauses": list(it.clauses), "source": it.source}
                                         for it in items],
-                         "more_info_requested": st.open_request is not None})
+                         "more_info_requested": st.open_request is not None,
+                         "follow_up": self._follow_up_state(st)})
         return rows
+
+    def _follow_up_state(self, st: CaseState) -> dict:
+        """Where chasing stands for one Case, from its outbox (officer-only: hold reasons included)."""
+        pol = autonomy.policy()
+        visit = st.visits[-1].visit if st.visits else None
+        sent = [m for m in st.outbox if m["status"] == "sent"]
+        reminders = [m for m in sent if m["kind"] == "reminder" and m["visit"] == visit]
+        return {"mode": self.settings.mode_for(st.case_id),
+                "last_sent_at": max((m["sent_at"] for m in sent), default=None),
+                "reminders_sent": len(reminders),
+                "reminders_left": max(0, pol.reminders_per_visit - len(reminders)),
+                "waiting": [{"message_id": m["message_id"], "kind": m["kind"], "status": m["status"],
+                             "reasons": [autonomy.HOLD_REASONS.get(r, r) for r in m["reasons"]]}
+                            for m in st.outbox if m["status"] in ("queued", "held")],
+                "messages_stopped": outbox_mod.case_facts(st).opted_out}
 
     def list_cases(self) -> list[dict]:
         out = []

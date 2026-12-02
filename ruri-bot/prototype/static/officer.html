@@ -191,11 +191,12 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
       </section>
       <section class="sheet" aria-labelledby="hChasers">
         <h2 id="hChasers">Chaser list: silent borrowers</h2>
-        <p class="note">Open cases with items still outstanding and no decision yet, whose borrower has been silent for the chosen number of days. Facts only; nothing is sent to the borrower.</p>
+        <p class="note">Open cases with items still outstanding and no decision yet, whose borrower has been silent for the chosen number of days. Facts only. At the default threshold, this is the list the scheduled reminder run works from; in manual mode each reminder waits here for you to send.</p>
         <label class="note" for="silentDays">Silent for at least</label>
-        <input id="silentDays" type="number" min="0" max="365" value="3" style="width:5em"> <span class="note">days</span>
-        <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Days silent</th><th>Still outstanding (clause)</th><th class="hide-sm">Last borrower event</th></tr></thead>
-          <tbody id="chasers"><tr><td colspan="5" class="note">Loading...</td></tr></tbody></table></div>
+        <input id="silentDays" type="number" min="0" max="365" value="" style="width:5em"> <span class="note">days</span> <span class="note" id="silentDefault"></span>
+        <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Days silent</th><th>Still outstanding (clause)</th><th>Follow-up</th><th class="hide-sm">Last borrower event</th></tr></thead>
+          <tbody id="chasers"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
+        <div id="chaserErr" class="err" role="alert"></div>
       </section>
     </div>
 
@@ -539,20 +540,44 @@ async function logOfficerView() {
   } catch (e) { $('v2err').textContent = e.message; }
 }
 
+// Where chasing stands for one Case: stopped, a message waiting (with a Send button), or reminders so far.
+function followUpCell(tr, c) {
+  const f = c.follow_up, td = cell(tr, '');
+  td.style.minWidth = '16em';
+  if (f.messages_stopped) { td.textContent = 'Borrower stopped messages'; return; }
+  const parts = [f.mode === 'supervised' ? 'Supervised' : 'Manual',
+    f.reminders_sent + ' of ' + (f.reminders_sent + f.reminders_left) + ' reminders sent'];
+  if (f.last_sent_at) parts.push('last ' + f.last_sent_at.replace('T', ' ').slice(0, 16));
+  td.appendChild(el('div', parts.join(' · ')));
+  f.waiting.forEach(m => {
+    const d = el('div', null, 'row');
+    d.appendChild(el('span', (m.kind === 'reminder' ? 'Reminder' : 'Gap list') + ' waiting' + (m.reasons.length ? ': ' + m.reasons.join('; ') : ''), 'note'));
+    d.appendChild(smallBtn('Send', async () => {
+      $('chaserErr').textContent = '';
+      try { await getJSON(msgUrl({ case_id: c.case_id, message_id: m.message_id }, 'send'), { method: 'POST' }); }
+      catch (e) { $('chaserErr').textContent = e.message; }
+      loadChasers();
+    }));
+    td.appendChild(d);
+  });
+}
 async function loadChasers() {
-  const tb = $('chasers');
-  const days = Math.max(0, Math.min(365, parseInt($('silentDays').value, 10) || 0));
+  const tb = $('chasers'), raw = $('silentDays').value;
+  const q = raw === '' ? '' : '?silent_days=' + Math.max(0, Math.min(365, parseInt(raw, 10) || 0));
   try {
-    const j = await getJSON('/v2/chaser-list?silent_days=' + days); tb.replaceChildren();
-    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No silent borrowers with items outstanding.', 'note').colSpan = 5; tb.appendChild(tr); return; }
+    const j = await getJSON('/v2/chaser-list' + q); tb.replaceChildren();
+    if (raw === '') $('silentDays').value = j.silent_days;
+    $('silentDefault').textContent = '(reminders go out after ' + j.reminder_silent_days + ')';
+    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No silent borrowers with items outstanding.', 'note').colSpan = 6; tb.appendChild(tr); return; }
     j.cases.forEach(c => {
       const tr = el('tr');
       cell(tr, c.case_id); cell(tr, c.applicant); cell(tr, String(c.days_silent));
       cell(tr, c.open_items.map(i => i.item + ' (' + i.clauses.join(', ') + ')').join('; '));
+      followUpCell(tr, c);
       cell(tr, c.last_borrower_event.replace('T', ' ').slice(0, 16), 'hide-sm');
       tb.appendChild(tr);
     });
-  } catch (e) { tb.replaceChildren(); const tr = el('tr'); cell(tr, 'Could not load the chaser list: ' + e.message).colSpan = 5; tb.appendChild(tr); }
+  } catch (e) { tb.replaceChildren(); const tr = el('tr'); cell(tr, 'Could not load the chaser list: ' + e.message).colSpan = 6; tb.appendChild(tr); }
 }
 $('silentDays').onchange = loadChasers;
 

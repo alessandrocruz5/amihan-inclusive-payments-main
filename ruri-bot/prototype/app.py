@@ -1115,13 +1115,17 @@ def engine_policy_search(case_id: str, body: OfficerSearchRequest):
 
 
 @app.get("/v2/chaser-list")
-def v2_chaser_list(silent_days: int = Query(3, ge=0, le=365)):
+def v2_chaser_list(silent_days: Optional[int] = Query(None, ge=0, le=365)):
     """Officer-only (gate.py): open Cases whose borrower has been silent for `silent_days` days or
-    more, with what is still outstanding and its clause citations. Facts only; sends and writes nothing."""
-    from lookup import PH_TZ
+    more, with what is still outstanding, its clause citations and where follow-ups stand. Facts
+    only; sends and writes nothing. Without `silent_days`, the reminder run's threshold is used, so
+    the default list is exactly who the scheduled run would remind."""
+    import autonomy
     eng, _ = _engine()
-    rows = eng.chaser_list(datetime.now(PH_TZ), silent_days=silent_days)
-    return {"silent_days": silent_days, "cases": rows}
+    reminder_days = autonomy.policy().silent_days
+    days = reminder_days if silent_days is None else silent_days
+    rows = eng.chaser_list(eng.clock(), silent_days=days)
+    return {"silent_days": days, "reminder_silent_days": reminder_days, "cases": rows}
 
 
 @app.get("/v2/metrics")

@@ -55,6 +55,7 @@ class Policy:
     default_mode: str
     per_day: int
     reminders_per_visit: int
+    silent_days: int
     send_from: time
     send_until: time
     opt_out_words: tuple[str, ...]
@@ -70,6 +71,7 @@ def policy(path: Path = POLICY_FILE) -> Policy:
         raise ValueError(f"default_mode must be one of {MODES}")
     return Policy(default_mode=a["default_mode"], per_day=int(lim["messages_per_case_per_day"]),
                   reminders_per_visit=int(lim["reminders_per_visit"]),
+                  silent_days=int(lim.get("remind_after_silent_days", 3)),
                   send_from=time.fromisoformat(lim["send_from"]), send_until=time.fromisoformat(lim["send_until"]),
                   opt_out_words=tuple(w.lower() for w in a["opt_out_words"]),
                   sample_share=float(smp["share"]), sample_min=int(smp["min_per_day"]),

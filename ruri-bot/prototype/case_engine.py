@@ -65,7 +65,7 @@ import shutil
 import tempfile
 import threading
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Literal, Optional
 
@@ -1143,6 +1143,36 @@ class CaseEngine:
             if e.kind == "loan_file_assembled" and (visit is None or e.visit == visit):
                 return e.payload["loan_file_markdown"]
         raise KeyError("no loan file yet")
+
+    def chaser_list(self, now: datetime, silent_days: int = 3) -> list[dict]:
+        """Officer's chaser list: open Cases whose borrower has been silent for `silent_days` or more,
+        with something still outstanding and no officer decision yet. Facts only, in Case order, read
+        from each timeline (CLAUDE.md Hard rules 1, 2, 5). Nothing is sent and nothing is written."""
+        if silent_days < 0:
+            raise ValueError("silent_days must be 0 or more")
+        rows = []
+        for cid in sorted(self._db.list_case_ids()):
+            try:
+                st = self.get(cid)
+            except Exception:
+                continue
+            if st.officer_decision != "pending":
+                continue
+            items, _ = self.outstanding(st)
+            if not items:
+                continue
+            evs = self.events(cid)
+            borrower = [e for e in evs if e.actor == "borrower" and e.kind in BORROWER_KINDS]
+            last = datetime.fromisoformat((borrower[-1] if borrower else evs[0]).at)
+            silent = now - last
+            if silent < timedelta(days=silent_days):
+                continue
+            rows.append({"case_id": st.case_id, "applicant": st.applicant, "days_silent": silent.days,
+                         "last_borrower_event": last.isoformat(timespec="seconds"),
+                         "open_items": [{"item": it.key, "clauses": list(it.clauses), "source": it.source}
+                                        for it in items],
+                         "more_info_requested": st.open_request is not None})
+        return rows
 
     def list_cases(self) -> list[dict]:
         out = []

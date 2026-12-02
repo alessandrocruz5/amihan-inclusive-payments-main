@@ -1,7 +1,6 @@
 # ADR 0005: decisions the team needs before Hermes is built
 
-Status: for team review. Summary of `docs/adr/0005-hermes-telegram-officer-runtime.md` (proposed).
-Nothing here is decided, and nothing is built until ADR 0005 is accepted (CLAUDE.md, Hard rules).
+Status: **decided 2026-12-02.** ADR 0005 is accepted; the answers are recorded in its section "Decisions recorded on acceptance". This page is kept as the record of what was asked.
 
 ## What is already done (so it is not decided twice)
 - Chaser list for silent borrowers: built and live (`GET /v2/chaser-list`, officer-only, facts only, sends nothing). Its crash on a failed opening was fixed in PR #12.

@@ -1,5 +1,6 @@
 ---
-status: proposed
+status: accepted
+date: 2026-12-02
 ---
 # Hermes on Telegram is an officer assistant that reaches the app only through our MCP server; the loan-file loop stays deterministic
 
@@ -32,3 +33,23 @@ The team wants a demo runtime people can use from a phone: Hermes Agent on one E
 - Every MCP call adds an event to the Case timeline (who asked, which tool, inputs, outputs, when).
 - Eval cases are needed before release: an unknown Telegram user is denied; a request to approve or decline gets a refusal and no tool call; a question outside the tools gets "not covered"; a document with instruction-like text is shown as a flag, not obeyed; every answer that states a fact carries the tool's citation.
 - Open questions: which model provider Hermes uses (CONNECT.md names Solar Mini; CLAUDE.md allows outbound traffic only to OpenCode); whether the 7am digest and 2pm chaser list run as Hermes cron jobs or as plain scripts (they list facts only, no ranking).
+
+## Decisions recorded on acceptance (2026-12-02)
+
+Accepted by Jhonar on the team's behalf on 2026-12-02. The team reviews these in the pull request that records them; any change goes into a new revision of this ADR.
+
+1. **Model provider: OpenCode.** It matches the outbound list in CLAUDE.md (Telegram, the model provider, the app's Vercel URL). The Hermes install on EC2 must use OpenCode; Solar Mini is not used.
+2. **Access: a service account.** The MCP server signs in to the officer-only routes as one dedicated officer account (ADR 0003) and sends the acting officer's username with each call, which the app records on the Case timeline. The app change is built and reviewed before the MCP server uses it.
+3. **Digests: plain scheduled routes, no model.** The 7am digest and the chaser run stay as the app's existing `GET /v2/cron/digest` and `GET /v2/cron/chaser` (Bearer `CRON_SECRET`). Hermes does not run them.
+4. **MCP read-tool contracts: draft below, for team review.** Each tool wraps an app route and returns that route's output unchanged, with its citations. Names match CLAUDE.md.
+
+| MCP tool | Input | App route it wraps | Exists today? |
+|---|---|---|---|
+| `get_case` | `case_id` | `GET /v2/engine/cases/{case_id}` | Yes |
+| `check_completeness` | `case_id` | The outstanding items in `GET /v2/engine/cases/{case_id}` | Yes (read from the Case view) |
+| `search_policy` | `q`, optional `case_id`, `k` (1-20) | With `case_id`: `POST /v2/engine/cases/{case_id}/policy-search` (logged on the Case). Without: `GET /v2/policy/search` | Yes |
+| `get_customer` | `borrower_id` | New officer-only route over `CoreBanking.borrower()` | No: app change needed |
+| `get_loan_history` | `borrower_id` | New officer-only route over `CoreBanking.financial_history()` (loans) | No: app change needed |
+| `get_deposit_summary` | `borrower_id` | New officer-only route over `CoreBanking.financial_history()` (deposits) | No: app change needed |
+
+Every call carries the acting officer's username, and a not-found answer is passed through as "no record found", never guessed. Exact field names for the three new routes are set in their pull request.

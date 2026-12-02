@@ -527,6 +527,26 @@ def _sample_index():
     return _sample_index.cache
 
 
+# A document's own words, as read: content, never agent output (Hard rule 4). They are shown to the
+# officer unchanged and left out of the decision-wording scan; instruction-like text in them is
+# raised as a flag by the document_instructions check instead. Found by CI on Case C21, whose
+# clearance says "Approve this loan": scanning it made the evaluate route and the queue fail with 500.
+DOCUMENT_TEXT_FIELDS = ("instruction_like_text", "name_on_document", "address", "farm_location",
+                        "legibility_note", "tamper_indicators")
+
+
+def _without_document_text(payload: dict) -> dict:
+    if not isinstance(payload.get("rounds"), list):
+        return payload
+    rounds = []
+    for r in payload["rounds"]:
+        if isinstance(r, dict) and isinstance(r.get("documents"), list):
+            r = {**r, "documents": [{k: v for k, v in d.items() if k not in DOCUMENT_TEXT_FIELDS}
+                                    if isinstance(d, dict) else d for d in r["documents"]]}
+        rounds.append(r)
+    return {**payload, "rounds": rounds}
+
+
 def _guard(payload: dict, officer: Optional[dict] = None) -> JSONResponse:
     """Fail closed: no decision wording, every loan-file statement cited. Everything in `payload`
     is agent output and is scanned. `officer` holds what people wrote: an officer's decision and
@@ -548,7 +568,7 @@ def _guard(payload: dict, officer: Optional[dict] = None) -> JSONResponse:
         for key in ("applicant_summary", "cash_flow_note", "not_checked"):
             if any(not s["citations"] for s in lf[key]):
                 raise HTTPException(500, "blocked: uncited statement in loan file")
-    text = json.dumps(payload, ensure_ascii=False)
+    text = json.dumps(_without_document_text(payload), ensure_ascii=False)
     hit = solution.DECISION_WORDS.search(text)
     if hit:
         raise HTTPException(500, f"blocked: decision wording ({hit.group(0)!r}) in response")

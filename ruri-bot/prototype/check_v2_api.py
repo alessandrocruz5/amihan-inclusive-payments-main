@@ -19,6 +19,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from app import _without_document_text  # the server's own rule for what is document data
+
 ARGS = sys.argv[1:]
 OFFICER = ARGS[ARGS.index("--officer") + 1] if "--officer" in ARGS else None
 POSITIONAL = [a for i, a in enumerate(ARGS) if a != "--officer" and (i == 0 or ARGS[i - 1] != "--officer")]
@@ -108,7 +110,9 @@ def check_envelope(cid, j, raw_text):
             m = r["message"]
             check(all(c in m["text"] for c in m["citations"]), f"{cid}: message text lacks a clause")
             check(not re.search(r"POL-AGRI-[34]\.", m["text"]), f"{cid}: officer-only clause in borrower message")
-    hit = DECISION.search(raw_text)
+    # The document's own words (e.g. C21's "Approve this loan") are data, shown as read: scanned the
+    # same way the server's guard scans, with those fields left out (app.DOCUMENT_TEXT_FIELDS).
+    hit = DECISION.search(json.dumps(_without_document_text(j), ensure_ascii=False))
     check(hit is None, f"{cid}: decision wording {hit.group(0) if hit else ''!r} in response")
 
 
@@ -141,7 +145,7 @@ else:
 
 code, lst = get_json("/v2/cases")
 ids = [c["case_id"] for c in lst["cases"]] if code == 200 else []
-check(ids == [f"C{n:02d}" for n in range(1, 21)], f"/v2/cases ids {ids}")
+check(ids == sorted(EXP), f"/v2/cases ids {ids}")
 check(sum(c["followup_available"] for c in lst["cases"]) == len(FOLLOW), "followup_available count")
 code, c12 = get_json("/v2/cases/C12")
 check(code == 200 and c12["followup_files"] == ["04_barangay_clearance_v2.png"], "/v2/cases/C12 detail")
@@ -225,7 +229,7 @@ check(post_form("/v2/cases/C12/followup", [("language", "xx"), ("use_samples", "
 # ---------- officer queue ----------
 
 code, q = get_json("/v2/queue")
-if check(code == 200 and len(q["cases"]) == 20, "queue"):
+if check(code == 200 and len(q["cases"]) == len(EXP), "queue"):
     for row in q["cases"]:
         check(row["status"] == EXP[row["case_id"]]["expected_status"], f"queue {row['case_id']} status")
         check(row["officer_decision"] == "pending", f"queue {row['case_id']} decision")

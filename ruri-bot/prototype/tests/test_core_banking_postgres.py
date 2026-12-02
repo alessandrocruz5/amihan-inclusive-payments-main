@@ -49,9 +49,30 @@ def test_seeding_twice_changes_nothing(seeded_url):
     assert CoreBanking.from_postgres(seeded_url)._borrowers == before
 
 
-def test_database_url_selects_postgres_for_the_default_bank(seeded_url, monkeypatch):
+def test_database_url_alone_keeps_the_file(seeded_url, monkeypatch):
+    """A live deployment already has DATABASE_URL for its Case store: that alone must not switch
+    core banking to Postgres, so merging this change cannot break a deployment that is not seeded."""
     monkeypatch.setenv("DATABASE_URL", seeded_url)
+    monkeypatch.delenv("CORE_BANKING_SOURCE", raising=False)
     monkeypatch.setattr(lookup, "_bank", None)
-    bank = lookup.core_banking()
-    assert bank.source == "core_banking (postgres)"
+    assert lookup.core_banking().source == "core_banking.json"
+    monkeypatch.setattr(lookup, "_bank", None)
+
+
+def test_the_flag_selects_postgres(seeded_url, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", seeded_url)
+    monkeypatch.setenv("CORE_BANKING_SOURCE", "postgres")
+    monkeypatch.setattr(lookup, "_bank", None)
+    assert lookup.core_banking().source == "core_banking (postgres)"
+    monkeypatch.setattr(lookup, "_bank", None)
+
+
+@pytest.mark.parametrize("env", [{"CORE_BANKING_SOURCE": "postgres"}, {"CORE_BANKING_SOURCE": "sheets"}])
+def test_a_bad_setting_refuses(env, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(lookup, "_bank", None)
+    with pytest.raises(CoreBankingUnavailable):
+        lookup.core_banking()
     monkeypatch.setattr(lookup, "_bank", None)

@@ -126,7 +126,7 @@ Console spend limit is the hard backstop if the app's caps ever fail.
 
 1. **Neon:** create a project in `aws-ap-southeast-1`, then from this folder:
    `DATABASE_URL=<neon url> .venv/bin/python pg_store.py migrate` (safe to re-run).
-   Then load the synthetic core-banking records the lookups read: `DATABASE_URL=<neon url> .venv/bin/python core_seed.py` (safe to re-run; synthetic data only).
+   To read core banking from Neon instead of `samples_20/core_banking.json`: seed it with `DATABASE_URL=<neon url> .venv/bin/python core_seed.py` (safe to re-run; synthetic data only), then set `CORE_BANKING_SOURCE=postgres`. Without the flag the app keeps reading the file, even with `DATABASE_URL` set.
 2. **Vercel:** import the GitHub repo with root directory `ruri-bot/prototype`. `vercel.json` sets
    region `sin1` and a 120 s limit.
 3. **Production settings:** `SESSION_SECRET`, `DATABASE_URL`, `IP_HASH_SALT`, `ANTHROPIC_API_KEY`.

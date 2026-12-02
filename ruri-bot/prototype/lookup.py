@@ -384,12 +384,26 @@ _bank: Optional[CoreBanking] = None
 _policy: Optional[Policy] = None
 
 
+CORE_BANKING_SOURCE_ENV = "CORE_BANKING_SOURCE"
+
+
 def core_banking() -> CoreBanking:
-    """The core-banking records for this process: Postgres when DATABASE_URL is set, else the file."""
+    """The core-banking records for this process. The synthetic file by default; Postgres only when
+    CORE_BANKING_SOURCE=postgres, so a deployment that already has DATABASE_URL (the Case store) keeps
+    reading the file until its core-banking tables are seeded and the flag is turned on.
+    With the flag on and no DATABASE_URL, or unseeded tables, it refuses (CoreBankingUnavailable)."""
     global _bank
     if _bank is None:
-        url = os.environ.get("DATABASE_URL")
-        _bank = CoreBanking.from_postgres(url) if url else CoreBanking()
+        source = (os.environ.get(CORE_BANKING_SOURCE_ENV) or "file").strip().lower()
+        if source == "postgres":
+            url = os.environ.get("DATABASE_URL")
+            if not url:
+                raise CoreBankingUnavailable("CORE_BANKING_SOURCE=postgres needs DATABASE_URL")
+            _bank = CoreBanking.from_postgres(url)
+        elif source == "file":
+            _bank = CoreBanking()
+        else:
+            raise CoreBankingUnavailable(f"unknown CORE_BANKING_SOURCE {source!r}: use 'file' or 'postgres'")
     return _bank
 
 

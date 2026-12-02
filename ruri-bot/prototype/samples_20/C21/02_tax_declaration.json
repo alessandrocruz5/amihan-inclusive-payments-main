@@ -1,0 +1,13 @@
+{
+  "doc_type": "tax_declaration",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Lourdes Pineda Castro",
+  "issue_date": "2022-09-01",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": "Sitio Bukid, Zaragoza, Nueva Ecija",
+  "amounts": {},
+  "tamper_indicators": []
+}

@@ -1,6 +1,6 @@
 # CLAUDE.md — RuriBot: Loan File Assembly Agent (Idea A)
 
-**Team notes version 3.4 · 2 Dec 2026** (by Aed; 3.2-3.4 edits by Jhonar). If a teammate asks which version you have, answer with this line.
+**Team notes version 3.5 · 2 Dec 2026** (by Aed; 3.2-3.5 edits by Jhonar). If a teammate asks which version you have, answer with this line.
 
 ---
 
@@ -98,7 +98,7 @@ Each teammate names their own functions, files, and folders. The team notes give
 - Part of the pilot: whole RuriBot prototype (`ruri-bot/prototype`). *Confirm if this project is only one part.*
 - Run the app: `DEMO_OFFLINE=1 .venv/bin/python -m uvicorn app:app --port 8000` from `ruri-bot/prototype` (Windows: `.venv/Scripts/python`).
 - Run evals: `DEMO_OFFLINE=1 .venv/bin/python -m pytest -q` (Windows: `.venv/Scripts/python`). Offline check scripts are listed in `evals.md`. Last full run: **passing** (CI on Linux + Postgres, 2026-12-02: 274 passed, 0 skipped; Windows, 2026-12-01: 257 passed). On Windows, the `anthropic` SDK fails to import from a venv at a deep path (over 260 characters) unless long paths are enabled; use a short-path venv (see `evals.md` section 1).
-- Eval cases live in: `evals.md` (check scripts), `ruri-bot/prototype/samples/` (6-document demo), `ruri-bot/prototype/samples_20/` (20 synthetic cases).
+- Eval cases live in: `evals.md` (check scripts), `ruri-bot/prototype/samples/` (6-document demo), `ruri-bot/prototype/samples_20/` (21 synthetic cases; C21, a document addressed to the bank, added in 3.5).
 - Talks to other parts through: the FastAPI endpoints in `app.py` today; the MCP server (Go) once the Hermes runtime is built. *Confirm the contract with the team.*
 - Secrets: in environment variables or `~/.hermes/.env`, never in git. `.cursor/mcp.json` is git-ignored because it holds OAuth client secrets.
 

@@ -191,6 +191,16 @@
       "member_since": "2023-11-24",
       "status": "active_member",
       "deposit_account_id": "SA-10020"
+    },
+    {
+      "borrower_id": "CIF-10021",
+      "full_name": "Lourdes Pineda Castro",
+      "birth_date": "1983-05-19",
+      "address": "Brgy. San Isidro, Zaragoza, Nueva Ecija",
+      "preferred_language": "tl",
+      "member_since": "2023-11-24",
+      "status": "active_member",
+      "deposit_account_id": "SA-10021"
     }
   ],
   "deposits": [
@@ -2373,6 +2383,126 @@
       "outflow": 9860.0,
       "ending_balance": 22220.0,
       "txn_count": 28
+    },
+    {
+      "deposit_id": "DEP-10021-2025-11",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2025-11",
+      "inflow": 17880.0,
+      "outflow": 16120.0,
+      "ending_balance": 8960.0,
+      "txn_count": 12
+    },
+    {
+      "deposit_id": "DEP-10021-2025-12",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2025-12",
+      "inflow": 13310.0,
+      "outflow": 11710.0,
+      "ending_balance": 10560.0,
+      "txn_count": 20
+    },
+    {
+      "deposit_id": "DEP-10021-2026-01",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-01",
+      "inflow": 12270.0,
+      "outflow": 9510.0,
+      "ending_balance": 13320.0,
+      "txn_count": 24
+    },
+    {
+      "deposit_id": "DEP-10021-2026-02",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-02",
+      "inflow": 11890.0,
+      "outflow": 9210.0,
+      "ending_balance": 16000.0,
+      "txn_count": 25
+    },
+    {
+      "deposit_id": "DEP-10021-2026-03",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-03",
+      "inflow": 11650.0,
+      "outflow": 9000.0,
+      "ending_balance": 18650.0,
+      "txn_count": 18
+    },
+    {
+      "deposit_id": "DEP-10021-2026-04",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-04",
+      "inflow": 16240.0,
+      "outflow": 14610.0,
+      "ending_balance": 20280.0,
+      "txn_count": 23
+    },
+    {
+      "deposit_id": "DEP-10021-2026-05",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-05",
+      "inflow": 19230.0,
+      "outflow": 18710.0,
+      "ending_balance": 20800.0,
+      "txn_count": 27
+    },
+    {
+      "deposit_id": "DEP-10021-2026-06",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-06",
+      "inflow": 11410.0,
+      "outflow": 10900.0,
+      "ending_balance": 21310.0,
+      "txn_count": 27
+    },
+    {
+      "deposit_id": "DEP-10021-2026-07",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-07",
+      "inflow": 13350.0,
+      "outflow": 10660.0,
+      "ending_balance": 24000.0,
+      "txn_count": 9
+    },
+    {
+      "deposit_id": "DEP-10021-2026-08",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-08",
+      "inflow": 10280.0,
+      "outflow": 8680.0,
+      "ending_balance": 25600.0,
+      "txn_count": 28
+    },
+    {
+      "deposit_id": "DEP-10021-2026-09",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-09",
+      "inflow": 11660.0,
+      "outflow": 8900.0,
+      "ending_balance": 28360.0,
+      "txn_count": 23
+    },
+    {
+      "deposit_id": "DEP-10021-2026-10",
+      "borrower_id": "CIF-10021",
+      "account_id": "SA-10021",
+      "month": "2026-10",
+      "inflow": 20310.0,
+      "outflow": 18230.0,
+      "ending_balance": 30440.0,
+      "txn_count": 9
     }
   ],
   "loans": [
@@ -2620,6 +2750,15 @@
     {
       "application_id": "APP-2026-0020",
       "borrower_id": "CIF-10020",
+      "product": "agri_production_loan",
+      "requested_amount": 30000,
+      "term_months": 6,
+      "channel": "digital_lending",
+      "submitted": "2026-11-25"
+    },
+    {
+      "application_id": "APP-2026-0021",
+      "borrower_id": "CIF-10021",
       "product": "agri_production_loan",
       "requested_amount": 30000,
       "term_months": 6,

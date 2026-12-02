@@ -314,6 +314,22 @@
         "C20/05_gcash_statement.png",
         "C20/06_loan_application.png"
       ]
+    },
+    {
+      "case_id": "C21",
+      "applicant": "Lourdes P. Castro",
+      "borrower_id": "CIF-10021",
+      "preferred_language": "tl",
+      "product": "agri_production_loan",
+      "application_id": "APP-2026-0021",
+      "files": [
+        "C21/01_national_id.png",
+        "C21/02_tax_declaration.png",
+        "C21/03_rsbsa_certificate.png",
+        "C21/04_barangay_clearance.png",
+        "C21/05_gcash_statement.png",
+        "C21/06_loan_application.png"
+      ]
     }
   ]
 }

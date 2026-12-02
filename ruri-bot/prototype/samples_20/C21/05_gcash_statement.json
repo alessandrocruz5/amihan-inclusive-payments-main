@@ -1,0 +1,16 @@
+{
+  "doc_type": "gcash_statement",
+  "legible": true,
+  "legibility_note": "",
+  "name_on_document": "Lourdes Pineda Castro",
+  "issue_date": "2026-11-17",
+  "expiry_date": null,
+  "address": null,
+  "birth_date": null,
+  "farm_location": null,
+  "amounts": {
+    "cash_in_total": 17130.0,
+    "cash_out_total": 12120.0
+  },
+  "tamper_indicators": []
+}

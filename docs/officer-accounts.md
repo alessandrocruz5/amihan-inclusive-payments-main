@@ -26,6 +26,13 @@ What to expect:
 
 Usernames are not case-sensitive (`Demo.Officer` is the same as `demo.officer`).
 
+### Change your own password
+
+Signed in on the officer screen, select **Account** (top right), enter your current password and the
+new one twice (at least 12 characters, different from the current one), then **Change password**.
+You stay signed in; use the new password next time. A forgotten password cannot be changed here:
+ask the team to reset it (section 3, "Reset a password").
+
 ---
 
 ## 2. Where accounts are kept

@@ -72,7 +72,8 @@ Loan officers sign in with their own accounts (ADR 0003). The officer screen, th
 list, metrics, policy search, and each Case's officer view, officer decision, timeline and metrics
 need a signed-in officer. The simulated Borrower view and the borrower's own routes (open a Case,
 upload, reply, read the Case) are open. Manage accounts with `officers.py`
-(`add`, `passwd`, `disable`, `enable`, `list`).
+(`add`, `passwd`, `disable`, `enable`, `list`). A signed-in officer changes their own password
+under **Account** on the officer screen (`POST /v2/officer/password`, current password required).
 
 ## Tests and checks
 

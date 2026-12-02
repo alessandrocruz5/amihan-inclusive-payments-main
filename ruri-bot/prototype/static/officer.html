@@ -96,6 +96,13 @@
   .looptiles .t.person i { background:rgba(255,255,255,.2); color:#fff; }
   .trust { border-top-color:var(--band); color:var(--ink-2); }
   .trust span::before { color:var(--h-teal-700); }
+  /* account: change password (eval case 28) */
+  .account { background:var(--paper); border-bottom:1px solid var(--line, #e3e6e4); }
+  .account .in { padding-top:20px; padding-bottom:24px; }
+  .account form { max-width:26rem; display:grid; gap:12px; }
+  .account label { margin-bottom:2px; }
+  .account .msg { margin:4px 0 0; min-height:1.2em; }
+  .account .msg.err { color:var(--red-ink, #a32020); }
 </style>
 <script>
 // Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
@@ -111,9 +118,27 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     <span class="screen">Loan officer</span>
     <div class="end"><span class="screen" style="font-weight:400">The agent prepares; a person decides.</span>
       <a class="btn" href="/borrower">Borrower view (simulated)</a>
+      <button id="accountBtn" class="alt" type="button" aria-expanded="false" aria-controls="account">Account</button>
       <form method="post" action="/logout" style="display:inline;margin:0"><button type="submit">Sign out</button></form></div>
   </div>
 </header>
+<section id="account" class="account" hidden aria-labelledby="hAccount">
+  <div class="in">
+    <h2 id="hAccount" style="margin-top:0">Your account</h2>
+    <p class="note">Signed in as <strong id="accountName">...</strong>.</p>
+    <form id="pwForm">
+      <input id="pwUser" type="text" name="username" autocomplete="username" hidden>
+      <div><label for="pwCurrent">Current password</label>
+        <input id="pwCurrent" type="password" autocomplete="current-password" required></div>
+      <div><label for="pwNew">New password (at least 12 characters)</label>
+        <input id="pwNew" type="password" autocomplete="new-password" minlength="12" required></div>
+      <div><label for="pwConfirm">New password again</label>
+        <input id="pwConfirm" type="password" autocomplete="new-password" minlength="12" required></div>
+      <div><button type="submit">Change password</button></div>
+      <p id="pwMsg" class="note msg" role="status"></p>
+    </form>
+  </div>
+</section>
 <section class="hero" aria-labelledby="hHero">
   <div class="in">
     <div>
@@ -1190,6 +1215,31 @@ $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText($('text').textContent); $('copy').textContent = 'Copied'; }
   catch { $('copy').textContent = 'Select the text and copy'; }
   setTimeout(() => $('copy').textContent = 'Copy gap list', 1800);
+};
+
+// ---------- account: change password (eval case 28) ----------
+$('accountBtn').onclick = async () => {
+  const box = $('account'), open = box.hidden;
+  box.hidden = !open; $('accountBtn').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  try { const me = await getJSON('/v2/officer/me'); $('accountName').textContent = me.username; $('pwUser').value = me.username; }
+  catch (e) { $('accountName').textContent = '(unknown)'; }
+  $('pwCurrent').focus();
+};
+$('pwForm').onsubmit = async ev => {
+  ev.preventDefault();
+  const msg = $('pwMsg'); msg.className = 'note msg';
+  if ($('pwNew').value !== $('pwConfirm').value) {
+    msg.className = 'note msg err'; msg.textContent = 'The two new passwords are not the same.'; $('pwConfirm').focus(); return;
+  }
+  msg.textContent = 'Changing...';
+  try {
+    await getJSON('/v2/officer/password', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({current_password: $('pwCurrent').value, new_password: $('pwNew').value})});
+    $('pwForm').reset(); msg.textContent = 'Password changed. Use the new one the next time you sign in.';
+  } catch (e) {
+    msg.className = 'note msg err'; msg.textContent = e.message;
+  }
 };
 </script>
 </body>

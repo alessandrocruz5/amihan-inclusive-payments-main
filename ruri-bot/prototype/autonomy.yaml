@@ -15,6 +15,7 @@ actions:
     limits:
       messages_per_case_per_day: 1
       reminders_per_visit: 3
+      remind_after_silent_days: 3   # the chaser list's threshold: a reminder goes only to a borrower silent this long
       send_from: "08:00"       # Philippine time
       send_until: "19:00"
     opt_out_words: [stop, tigil, hunong, ayaw na]   # a borrower reply with one of these holds every later message

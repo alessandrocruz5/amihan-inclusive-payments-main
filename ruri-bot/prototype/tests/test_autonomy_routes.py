@@ -108,8 +108,8 @@ def test_the_chaser_run_queues_a_reminder_for_a_follow_up_already_sent(server, m
     server.post("/v2/autonomy", json={"mode": "supervised"})
     _open(server)
     eng = app._engine()[0]
-    eng.clock = lambda: datetime(2026, 12, 3, 14, 0, tzinfo=PH_TZ)  # the next afternoon
+    eng.clock = lambda: datetime(2026, 12, 5, 14, 0, tzinfo=PH_TZ)  # three days on: the borrower is on the chaser list
     monkeypatch.setenv("CRON_SECRET", "test-cron-secret")
     r = server.get("/v2/cron/chaser", headers={"Authorization": "Bearer test-cron-secret"})
     assert r.json()["reminders_queued"] == 1
-    assert server.get("/v2/autonomy?since=2026-12-03T00:00").json()["counts"]["sent_on_its_own"] == 1
+    assert server.get("/v2/autonomy?since=2026-12-05T00:00").json()["counts"]["sent_on_its_own"] == 1

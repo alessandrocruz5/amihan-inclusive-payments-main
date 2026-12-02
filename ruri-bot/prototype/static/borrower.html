@@ -341,7 +341,7 @@ function addListen(bubbleEl, text, lang) {
 }
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (current) show(current); };  // voices load late on some phones
 
-// ---------- Talk to reply (chat plan v2, ADR 0005 proposed): test voices only ----------
+// ---------- Talk to reply (chat plan v2, ADR 0006 proposed): test voices only ----------
 // The browser's speech recognition writes the words into the reply box; the borrower checks them and
 // taps Send. On-device recognition where the browser offers it for the language; otherwise the page
 // says the voice goes to the browser's speech service. The app never keeps audio.
@@ -540,6 +540,9 @@ function show(j) {
 // Applying by chat: the borrower starts the Case (diagram: Borrower -> "Applies" -> 1 Plan). The bank
 // greets them in their language; their first message, tapped or typed, is logged as written.
 let applyCases = [], uiPicked = false;
+// Retry key of the application being sent: sending the same text again after an error reuses it,
+// so the bank gets one Case, not two. A different borrower or different text makes a new application.
+let applyKey = null, applyKeyFor = null;
 function sampleCase() { return applyCases.find(x => x.case_id === $('applyWho').value); }
 function drawStart() {
   const chat = $('startChat'); chat.replaceChildren();
@@ -556,15 +559,22 @@ async function loadApply() {
     if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language);  // the borrower's usual language
   } catch (e) { fail('Could not load synthetic borrowers: ' + e.message); }
 }
-$('applyWho').onchange = () => { if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language); };
+function newKey() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+$('applyWho').onchange = () => { applyKey = null; if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language); };
 async function startApplication(text) {
   $('err').textContent = '';
   if (!text) { fail(t('needText2')); return; }
+  const keyFor = [$('applyWho').value, uiPicked ? ui : '', text].join('\n');
+  if (!applyKey || applyKeyFor !== keyFor) { applyKey = newKey(); applyKeyFor = keyFor; }
   busy(true);
   try {
     // the language the borrower picked at the top, or (if they didn't) their usual one
     const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_case: $('applyWho').value, language: uiPicked ? ui : null, application_text: text, channel: 'chat' }) });
+      body: JSON.stringify({ sample_case: $('applyWho').value, language: uiPicked ? ui : null, application_text: text, channel: 'chat', retry_key: applyKey }) });
+    applyKey = null;
     history.replaceState(null, '', '/borrower?case=' + encodeURIComponent(j.engine_case_id));
     $('applyText').value = '';
     show(j); scrollTo({ top: 0 });

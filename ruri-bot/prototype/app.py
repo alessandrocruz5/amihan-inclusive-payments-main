@@ -31,7 +31,7 @@ import yaml
 import caps
 import gate
 import model_usage
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
@@ -774,7 +774,7 @@ def _is_officer() -> bool:
 
 
 def _replies_for(st) -> list:
-    """Translations are for officers only (ADR 0005): everyone else gets the replies without them."""
+    """Translations are for officers only (ADR 0006): everyone else gets the replies without them."""
     if _is_officer():
         return list(st.replies)
     return [{k: v for k, v in r.items() if k != "translation"} for r in st.replies]
@@ -832,6 +832,9 @@ class OpenCaseRequest(BaseModel):
     # screen leaves it out. Logged as written on the Case timeline, never rewritten.
     application_text: Optional[str] = Field(None, max_length=1000)
     channel: Literal["chat", "sms"] = "chat"
+    # one per submission, made by the client: a retry with the same key gets the same Case back
+    # instead of a second one (CLAUDE.md "No duplicates"). Optional; without it every call opens a Case.
+    retry_key: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 
 class OfficerViewRequest(BaseModel):
@@ -841,7 +844,7 @@ class OfficerViewRequest(BaseModel):
 class BorrowerReplyRequest(BaseModel):
     text: str
     channel: Literal["chat", "sms"] = "chat"
-    input: Literal["text", "voice"] = "text"   # spoken, then checked by the borrower before sending (ADR 0005)
+    input: Literal["text", "voice"] = "text"   # spoken, then checked by the borrower before sending (ADR 0006)
     synthetic_ack: bool = False                # required for a voice reply: test voices only (Hard rule 10)
 
 
@@ -865,7 +868,8 @@ def engine_open(request: Request, body: OpenCaseRequest):
     msg_mode = "live" if mode() == "live" else "offline"
     st = with_live_budget(request, _engine_call, eng.open_case, body.sample_case, language=body.language,
                           reader=v2_reader(), message_mode=msg_mode,
-                          application_text=body.application_text, channel=body.channel)
+                          application_text=body.application_text, channel=body.channel,
+                          retry_key=body.retry_key)
     resp = _engine_view(st)
     resp.status_code = 201
     return resp
@@ -1108,6 +1112,16 @@ def engine_policy_search(case_id: str, body: OfficerSearchRequest):
     eng, _ = _engine()
     res = _engine_call(eng.record_officer_search, case_id, body.officer, body.q, k=max(1, min(body.k, 20)))
     return res.model_dump(mode="json")
+
+
+@app.get("/v2/chaser-list")
+def v2_chaser_list(silent_days: int = Query(3, ge=0, le=365)):
+    """Officer-only (gate.py): open Cases whose borrower has been silent for `silent_days` days or
+    more, with what is still outstanding and its clause citations. Facts only; sends and writes nothing."""
+    from lookup import PH_TZ
+    eng, _ = _engine()
+    rows = eng.chaser_list(datetime.now(PH_TZ), silent_days=silent_days)
+    return {"silent_days": silent_days, "cases": rows}
 
 
 @app.get("/v2/metrics")

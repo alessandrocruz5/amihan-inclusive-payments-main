@@ -29,7 +29,8 @@ Main Case API (all under the sign-in gate):
 
 | Endpoint | What it does |
 |---|---|
-| `POST /v2/engine/cases` | Open a Case; with `application_text` the borrower starts it by applying in chat |
+| `POST /v2/engine/cases` | Open a Case; with `application_text` the borrower starts it by applying in chat. Optional `retry_key` (8-64 letters, digits, `-`, `_`; one per submission): a retry with the same key returns the same Case instead of opening a second one, and the same key with a different application is a 409 |
+| `GET /v2/chaser-list?silent_days=3` | Officer only. Open Cases with items still outstanding, no decision yet, and a borrower silent for at least `silent_days` days: the facts, with each open item's clause. Sends and writes nothing |
 | `POST /v2/engine/cases/{id}/documents` | A return visit with new documents |
 | `POST /v2/engine/cases/{id}/replies` | A borrower chat reply: logged, read, answered with citations |
 | `POST /v2/engine/cases/{id}/officer-view` | Logs that an officer opened the Loan file |

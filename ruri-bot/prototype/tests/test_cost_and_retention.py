@@ -103,7 +103,7 @@ def _csv_row(client, cid):
 def test_every_live_call_is_costed_and_case_metrics_and_csv_carry_the_total(client, store, fake_claude):
     cid = _open(client)
     client.post(f"/v2/engine/cases/{cid}/documents", data={"synthetic_ack": "1"}, files=[("files", ("fresh.png", FRESH_PNG, "image/png"))])
-    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance tomorrow"})
+    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance tomorrow", "synthetic_ack": True})
     assert r.status_code == 200, r.text
 
     events = _model_calls(client, cid)

@@ -142,7 +142,7 @@ def test_a_cap_hit_mid_read_is_reported_as_a_cap_not_a_document_problem(client, 
 def test_a_reply_reading_over_the_cap_is_on_the_timeline(client, calls, counter, monkeypatch):
     live(monkeypatch, hourly=0)
     cid = _open(client, "C12")
-    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance"})
+    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance", "synthetic_ack": True})
     assert r.status_code == 200
     refused = [e["payload"]["call"] for e in _events(client, cid) if e["kind"] == "live_call_refused"]
     assert "interpret_reply" in refused and "rewrite_borrower_message" in refused
@@ -216,7 +216,7 @@ def test_uploaded_bytes_are_not_kept_after_the_request(client, offline, monkeypa
     kept = [p for p in tmp_path.rglob("*") if p.is_file() and p.read_bytes() in (sample, FRESH[0])]
     assert kept == []
     # a later visit still uses the earlier upload's stored reading
-    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "thank you"})
+    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "thank you", "synthetic_ack": True})
     assert r.status_code == 200 and r.json()["status"] == "ready_for_review"
     monkeypatch.delattr(app._engine, "inst", raising=False)
 

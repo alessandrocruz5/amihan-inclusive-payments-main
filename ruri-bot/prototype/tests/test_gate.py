@@ -33,6 +33,7 @@ def test_officer_page_without_session_redirects_to_sign_in(officer, client, path
 
 @pytest.mark.parametrize("method,path", [
     ("GET", "/v2/queue"),
+    ("GET", "/v2/chaser-list"),
     ("GET", "/v2/metrics"),
     ("GET", "/v2/policy/search?q=x"),
     ("POST", "/v2/engine/cases/C01-x/officer-decision"),

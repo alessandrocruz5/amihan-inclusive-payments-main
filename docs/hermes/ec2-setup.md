@@ -10,7 +10,7 @@ never approves, declines or scores.
 Commands come from the Hermes guide the team received (CONNECT.md) and ADR 0005. Steps marked
 **(verify)** were not confirmed against the Hermes docs: check them before running.
 
-Secrets (bot token, model key, service-account password) go only in `~/.hermes/.env` on the box.
+Secrets (bot token, model key, demo officer account password) go only in `~/.hermes/.env` on the box.
 Never paste them in chat, git, or screenshots.
 
 ## Phase A: lock down and connect Telegram (can be done now)
@@ -79,9 +79,12 @@ sudo loginctl enable-linger ubuntu
 ## Phase B: connect the MCP server (after it is built)
 
 Not ready yet. Needs, in order:
-1. The app's service-account access and the three new read routes (`get_customer`,
+1. A demo officer account for Hermes, made with `officers.py add hermes-demo` against the production
+   database (12+ character password). No app change for access. Then the three new read routes (`get_customer`,
    `get_loan_history`, `get_deposit_summary`), with tests. App change, reviewed in a PR.
 2. The Go MCP server with the six read tools, each logged on the Case timeline.
-3. Register the MCP server in Hermes **(verify the Hermes MCP config)**; service-account password
-   in `~/.hermes/.env`.
+3. Register the MCP server in Hermes **(verify the Hermes MCP config)**; demo officer
+   account password in `~/.hermes/.env`. The MCP server signs in through `POST /login` and keeps the
+   session cookie. Every Hermes call shows this account on the Case timeline (demo-only gap; see
+   ADR 0005 decision 2). To cut Hermes off: `officers.py disable hermes-demo`.
 4. Hermes eval cases from ADR 0005 pass before officers use it.

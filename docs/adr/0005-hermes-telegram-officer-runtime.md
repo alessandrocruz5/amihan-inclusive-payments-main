@@ -17,7 +17,7 @@ The team wants a demo runtime people can use from a phone: Hermes Agent on one E
    - Hermes's built-in powers are disabled on Telegram: `hermes tools disable --platform telegram terminal file code_execution browser web memory skills delegation cronjob`. Memory and self-editing of skills are off; edits to `SOUL.md` or skills need team sign-off.
 4. **Facts stay in code.** The MCP server holds no business logic: completeness, dates, amounts and matches come from the app's existing code. Hermes's model only phrases the answer. A question no tool covers gets "not covered" or "no record found".
 5. **Where data may go.** Outbound traffic from EC2 only to Telegram, the model provider, and the app's Vercel URL. Synthetic Cases only (Hard rule 10): the model provider sees tool outputs, which are already masked (Hard rule 9).
-6. **Access from the MCP server to the app.** Officer-only routes need a signed session (ADR 0003). The MCP server signs in as a dedicated service account and passes the acting officer's username with each call. Adding this needs an app change, agreed with the team before it is built.
+6. **Access from the MCP server to the app.** Officer-only routes need a signed session (ADR 0003). The MCP server signs in as a dedicated service account and passes the acting officer's username with each call. Adding this needs an app change, agreed with the team before it is built. *(For the demo, replaced by recorded decision 2 below: a plain officer sign-in, no app change.)*
 
 ## Considered Options
 
@@ -29,7 +29,7 @@ The team wants a demo runtime people can use from a phone: Hermes Agent on one E
 ## Consequences
 
 - New things to run and secure: one EC2 instance (region near `sin1`), the Hermes gateway (`hermes gateway install`, `loginctl enable-linger`), the MCP server, a new Telegram bot, and secrets in `~/.hermes/.env` (never in git).
-- New app work: a service-account route into the officer-only routes, and the MCP tool contracts (inputs, outputs, citation fields). Both are shared contracts and need team agreement first.
+- New app work: the MCP tool contracts and three new read routes (see recorded decision 4); for the demo, no new access route (inputs, outputs, citation fields). Both are shared contracts and need team agreement first.
 - Every MCP call adds an event to the Case timeline (who asked, which tool, inputs, outputs, when).
 - Eval cases are needed before release: an unknown Telegram user is denied; a request to approve or decline gets a refusal and no tool call; a question outside the tools gets "not covered"; a document with instruction-like text is shown as a flag, not obeyed; every answer that states a fact carries the tool's citation.
 - Open questions: which model provider Hermes uses (CONNECT.md names Solar Mini; CLAUDE.md allows outbound traffic only to OpenCode); whether the 7am digest and 2pm chaser list run as Hermes cron jobs or as plain scripts (they list facts only, no ranking).
@@ -39,7 +39,7 @@ The team wants a demo runtime people can use from a phone: Hermes Agent on one E
 Accepted by Jhonar on the team's behalf on 2026-12-02. The team reviews these in the pull request that records them; any change goes into a new revision of this ADR.
 
 1. **Model provider: OpenCode.** It matches the outbound list in CLAUDE.md (Telegram, the model provider, the app's Vercel URL). The Hermes install on EC2 must use OpenCode; Solar Mini is not used.
-2. **Access: a service account.** The MCP server signs in to the officer-only routes as one dedicated officer account (ADR 0003) and sends the acting officer's username with each call, which the app records on the Case timeline. The app change is built and reviewed before the MCP server uses it.
+2. **Access (demo version): a dedicated demo officer account, signed in the normal way.** The MCP server signs in through the existing `POST /login` as one officer account made for it (for example `hermes-demo`, created with `officers.py add`), keeps the session cookie, and signs in again when it expires. No app change. On the Case timeline every Hermes call shows that account, not the officer who asked on Telegram: a known gap against the Identity guardrail and Hard rule 8, accepted for the demo only. The MCP server keeps its own log of each call with the asking officer's Telegram ID and the account used. Before any pilot use, replace this with per-officer identity (the service account that passes the acting officer's username). Disabling the account (`officers.py disable hermes-demo`) cuts Hermes off at once.
 3. **Digests: plain scheduled routes, no model.** The 7am digest and the chaser run stay as the app's existing `GET /v2/cron/digest` and `GET /v2/cron/chaser` (Bearer `CRON_SECRET`). Hermes does not run them.
 4. **MCP read-tool contracts: draft below, for team review.** Each tool wraps an app route and returns that route's output unchanged, with its citations. Names match CLAUDE.md.
 
@@ -52,4 +52,4 @@ Accepted by Jhonar on the team's behalf on 2026-12-02. The team reviews these in
 | `get_loan_history` | `borrower_id` | New officer-only route over `CoreBanking.financial_history()` (loans) | No: app change needed |
 | `get_deposit_summary` | `borrower_id` | New officer-only route over `CoreBanking.financial_history()` (deposits) | No: app change needed |
 
-Every call carries the acting officer's username, and a not-found answer is passed through as "no record found", never guessed. Exact field names for the three new routes are set in their pull request.
+Every call is made as the demo officer account (decision 2), and a not-found answer is passed through as "no record found", never guessed. Exact field names for the three new routes are set in their pull request.

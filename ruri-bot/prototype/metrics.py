@@ -59,6 +59,11 @@ DEFINITIONS = {
     "output_tokens": "Output tokens over those calls.",
     "cost_usd": "Estimated model cost in USD: each call's tokens at the per-model prices in model_usage.py "
                 "(an estimate, not an invoice). Zero for a case read only from sidecars.",
+    "follow_ups_sent_on_their_own": "Borrower follow-ups the agent sent without an officer (supervised mode, every check passed). v1 sends to a test outbox.",
+    "follow_ups_sent_by_an_officer": "Held follow-ups an officer then sent.",
+    "follow_ups_held": "Follow-ups held for an officer at least once (then sent, cancelled or still waiting).",
+    "follow_ups_marked_wrong": "Follow-ups the agent sent on its own that an officer, checking the daily sample, marked wrong.",
+    "seconds_visit_to_first_follow_up": "Seconds from the first documents -> the first follow-up that left the app (by the agent or an officer).",
 }
 
 
@@ -97,6 +102,12 @@ class CaseMetrics(_Strict):
     output_tokens: int
     cost_usd: float
     unpriced_model_calls: int              # calls whose model has no price: their cost is not in cost_usd
+    # supervised autonomy (ADR 0004, proposed): borrower follow-ups leaving the app
+    follow_ups_sent_on_their_own: int = 0
+    follow_ups_sent_by_an_officer: int = 0
+    follow_ups_held: int = 0               # held at least once (then sent, cancelled or still waiting)
+    follow_ups_marked_wrong: int = 0
+    seconds_visit_to_first_follow_up: Optional[float] = None   # first documents to the first follow-up that left the app
     evidence: dict[str, tuple[int, ...]]   # metric -> event seqs it was computed from
 
 
@@ -237,7 +248,27 @@ def case_metrics(case_id: str, events: list[dict]) -> CaseMetrics:
         output_tokens=sum(c["payload"]["output_tokens"] for c in calls),
         cost_usd=round(sum(c["payload"]["cost_usd"] or 0 for c in calls), 6),
         unpriced_model_calls=sum(1 for c in calls if c["payload"]["cost_usd"] is None),
-        evidence={k: tuple(dict.fromkeys(v)) for k, v in ev.items()})
+        evidence={k: tuple(dict.fromkeys(v)) for k, v in ev.items()},
+        **_follow_ups(events, cite))
+
+
+def _follow_ups(events: list[dict], cite) -> dict:
+    sent = [e for e in events if e["kind"] == "message_sent"]
+    auto = [e for e in sent if e["payload"]["sent_by"] == "dispatcher"]
+    held = {e["payload"]["message_id"]: e["seq"] for e in events if e["kind"] == "message_held"}
+    wrong = [e for e in events if e["kind"] == "message_reviewed" and e["payload"]["verdict"] == "wrong"]
+    first_docs = next((e for e in events if e["kind"] == "documents_submitted"), None)
+    cite("follow_ups_sent_on_their_own", *[e["seq"] for e in auto])
+    cite("follow_ups_sent_by_an_officer", *[e["seq"] for e in sent if e not in auto])
+    cite("follow_ups_held", *held.values())
+    cite("follow_ups_marked_wrong", *[e["seq"] for e in wrong])
+    first = None
+    if sent and first_docs:
+        cite("seconds_visit_to_first_follow_up", first_docs["seq"], sent[0]["seq"])
+        first = _secs(first_docs["at"], sent[0]["at"])
+    return {"follow_ups_sent_on_their_own": len(auto), "follow_ups_sent_by_an_officer": len(sent) - len(auto),
+            "follow_ups_held": len(held), "follow_ups_marked_wrong": len(wrong),
+            "seconds_visit_to_first_follow_up": first}
 
 
 # ---------- pilot summary across cases ----------
@@ -284,6 +315,12 @@ def summary(cases: list[CaseMetrics]) -> dict:
         "cost_usd": round(sum(c.cost_usd for c in cases), 6),
         "mean_cost_usd_per_case": round(statistics.mean(c.cost_usd for c in cases), 6) if cases else None,
         "unpriced_model_calls": sum(c.unpriced_model_calls for c in cases),
+        # supervised autonomy (ADR 0004, proposed)
+        "follow_ups_sent_on_their_own": sum(c.follow_ups_sent_on_their_own for c in cases),
+        "follow_ups_sent_by_an_officer": sum(c.follow_ups_sent_by_an_officer for c in cases),
+        "follow_ups_held": sum(c.follow_ups_held for c in cases),
+        "follow_ups_marked_wrong": sum(c.follow_ups_marked_wrong for c in cases),
+        "median_seconds_visit_to_first_follow_up": _median([c.seconds_visit_to_first_follow_up for c in cases]),
     }
 
 

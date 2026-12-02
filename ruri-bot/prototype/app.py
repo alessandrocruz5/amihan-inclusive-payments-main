@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import io
 import json
+import contextvars
 import logging
 import os
 import re
@@ -90,6 +91,20 @@ app = FastAPI(title="RuriBot: agri loan gap list (prototype)",
 # Registered before security_headers so that middleware wraps the gate's responses too.
 app.middleware("http")(gate.middleware)
 app.include_router(gate.router)
+
+
+# Who is asking, for the one view both screens share: a signed-in officer sees the whole outbox
+# (held messages and why); everyone else, including the Borrower view, sees only follow-ups sent.
+_OFFICER_ASKING: contextvars.ContextVar = contextvars.ContextVar("officer_asking", default=None)
+
+
+@app.middleware("http")
+async def who_is_asking(request: Request, call_next):
+    token = _OFFICER_ASKING.set(request.cookies.get(gate.COOKIE))  # checked only when a case view is built
+    try:
+        return await call_next(request)
+    finally:
+        _OFFICER_ASKING.reset(token)
 
 
 @app.middleware("http")
@@ -751,6 +766,37 @@ def _engine_call(fn, *a, **kw):
         raise HTTPException(400, str(e))
 
 
+def _is_officer() -> bool:
+    try:
+        return bool(gate.officer_for_token(_OFFICER_ASKING.get()))
+    except Exception:  # the account store is down: treat as not an officer
+        return False
+
+
+def _replies_for(st) -> list:
+    """Translations are for officers only (ADR 0006): everyone else gets the replies without them."""
+    if _is_officer():
+        return list(st.replies)
+    return [{k: v for k, v in r.items() if k != "translation"} for r in st.replies]
+
+
+def _follow_ups_for(st) -> dict:
+    """The outbox for an officer; for anyone else only what reached the borrower (ADR 0004, D9):
+    never a held message or the reason it was held (reasons such as an open flag are officer-only)."""
+    sent = [{k: m[k] for k in ("message_id", "kind", "visit", "text", "language", "sent_at", "channel")}
+            for m in st.outbox if m["status"] == "sent"]
+    import autonomy
+    # the borrower asked to stop: shown on their page; every later follow-up is held (opted_out)
+    out = {"follow_ups": sent, "messages_stopped": any(autonomy.opted_out(r.get("text", "")) for r in st.replies)}
+    try:
+        officer = gate.officer_for_token(_OFFICER_ASKING.get())
+    except Exception:  # the account store is down: show the borrower's share, never more
+        officer = None
+    if officer:
+        out["outbox"] = list(st.outbox)
+    return out
+
+
 def _engine_view(st) -> JSONResponse:
     eng, _ = _engine()
     ok, problems = eng.verify(st.case_id)
@@ -774,8 +820,8 @@ def _engine_view(st) -> JSONResponse:
     # metrics hold the officer's decision value, so they sit with what people recorded, unscanned
     return _guard(payload, officer={"officer_decision": st.officer_decision,
                                     "officer_actions": list(st.officer_actions), "open_request": st.open_request,
-                                    "application": st.application,
-                                    "replies": list(st.replies), "replies_for_officer": st.replies_for_officer,
+                                    "application": st.application, **_follow_ups_for(st),
+                                    "replies": _replies_for(st), "replies_for_officer": st.replies_for_officer,
                                     "metrics": eng.metrics(st.case_id).model_dump(mode="json")})
 
 
@@ -798,6 +844,12 @@ class OfficerViewRequest(BaseModel):
 class BorrowerReplyRequest(BaseModel):
     text: str
     channel: Literal["chat", "sms"] = "chat"
+    input: Literal["text", "voice"] = "text"   # spoken, then checked by the borrower before sending (ADR 0006)
+    synthetic_ack: bool = False                # required for a voice reply: test voices only (Hard rule 10)
+
+
+class TranslateRequest(BaseModel):
+    target: Literal["en", "tl"] = "en"
 
 
 class OfficerDecisionRequest(BaseModel):
@@ -821,6 +873,106 @@ def engine_open(request: Request, body: OpenCaseRequest):
     resp = _engine_view(st)
     resp.status_code = 201
     return resp
+
+
+# ---------- supervised autonomy (ADR 0004, proposed): borrower follow-ups leaving the app ----------
+# Officer-only (gate.py). The officer acting is the signed-in account, never a name typed in a field.
+
+def _signed_in(request: Request) -> str:
+    who = gate.officer_for_token(request.cookies.get(gate.COOKIE))
+    if not who:
+        raise HTTPException(401, "Sign in as a loan officer to use this.")
+    return who
+
+
+class AutonomySetting(BaseModel):
+    mode: Literal["manual", "supervised"]
+    scope: str = "all"          # "all", or one Case id
+    why: str = Field("", max_length=300)
+
+
+class MessageReview(BaseModel):
+    verdict: Literal["right", "wrong"]
+
+
+@app.post("/v2/engine/cases/{case_id}/messages/{message_id}/send")
+def engine_message_send(request: Request, case_id: str, message_id: str):
+    """The manual path: an officer sends a held follow-up."""
+    eng, _ = _engine()
+    return _engine_view(_engine_call(eng.send_held, case_id, message_id, _signed_in(request)))
+
+
+@app.post("/v2/engine/cases/{case_id}/messages/{message_id}/cancel")
+def engine_message_cancel(request: Request, case_id: str, message_id: str):
+    eng, _ = _engine()
+    return _engine_view(_engine_call(eng.cancel_message, case_id, message_id, _signed_in(request)))
+
+
+@app.post("/v2/engine/cases/{case_id}/messages/{message_id}/review")
+def engine_message_review(request: Request, case_id: str, message_id: str, body: MessageReview):
+    """An officer checks a follow-up the agent sent on its own: right or wrong."""
+    eng, _ = _engine()
+    return _engine_view(_engine_call(eng.review_message, case_id, message_id, _signed_in(request), body.verdict))
+
+
+@app.get("/v2/autonomy")
+def autonomy_view(since: Optional[str] = None):
+    """The mode, who set it, and every follow-up since `since` (default: today, PH time): sent,
+    held with reasons, cancelled, and today's sample for officers to check."""
+    import digest
+    eng, _ = _engine()
+    return digest.activity(eng, since)
+
+
+@app.post("/v2/autonomy")
+def autonomy_set(request: Request, body: AutonomySetting):
+    """Switch borrower follow-ups between manual (an officer sends each) and supervised."""
+    import digest
+    eng, _ = _engine()
+    if body.scope != "all" and not eng.exists(body.scope):
+        raise HTTPException(404, f"unknown case {body.scope!r}")
+    try:
+        eng.settings.set(body.scope, body.mode, _signed_in(request), body.why)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return digest.activity(eng, None)
+
+
+# ---------- scheduled runs (Vercel cron, vercel.json): plain code, no model ----------
+# Vercel calls these with "Authorization: Bearer $CRON_SECRET". Without CRON_SECRET set, they refuse
+# (fail closed): nobody else can make the agent send reminders.
+
+def _cron_allowed(request: Request) -> None:
+    secret = os.environ.get("CRON_SECRET", "")
+    if not secret:
+        raise HTTPException(503, "Scheduled runs are off: CRON_SECRET is not set.")
+    import hmac
+    if not hmac.compare_digest(request.headers.get("authorization", ""), f"Bearer {secret}"):
+        raise HTTPException(401, "Not a scheduled run.")
+
+
+@app.get("/v2/cron/chaser")
+def cron_chaser(request: Request):
+    """Release follow-ups that waited only for the hour or the daily limit, and queue reminders.
+    Each is then sent or held by autonomy.decide(), as always."""
+    import chaser
+    _cron_allowed(request)
+    eng, _ = _engine()
+    out = chaser.run(eng)
+    log.info("cron chaser: %s", out)  # counts only, no names
+    return out
+
+
+@app.get("/v2/cron/digest")
+def cron_digest(request: Request):
+    """The 7am facts-only digest of follow-ups since midnight; officers read it on the Agent
+    activity tab. Counts go to the log; names stay in the response, which only Vercel sees."""
+    import digest
+    _cron_allowed(request)
+    eng, _ = _engine()
+    a = digest.activity(eng, None)
+    log.info("cron digest: %s", a["counts"])
+    return {"counts": a["counts"], "text": digest.text(a)}
 
 
 @app.get("/v2/engine/cases")
@@ -877,8 +1029,24 @@ def engine_reply(request: Request, case_id: str, body: BorrowerReplyRequest):
     """A borrower's chat reply: logged as written, read against the case's current file and answered
     with citations. Documents still come in through /documents; a reply changes no status."""
     eng, _ = _engine()
+    if body.input == "voice" and not body.synthetic_ack:
+        raise HTTPException(400, "Tick \"these are synthetic test voices only\" before speaking a reply. "
+                                 "Real borrowers' voices need compliance approval first.")
     return _engine_view(with_live_budget(request, _engine_call, eng.record_borrower_reply, case_id, body.text,
-                                         channel=body.channel))
+                                         channel=body.channel, input=body.input))
+
+
+@app.post("/v2/engine/cases/{case_id}/replies/{reply_id}/translate")
+def engine_reply_translate(request: Request, case_id: str, reply_id: str, body: TranslateRequest):
+    """Officer-only (gate.py): a translation of one borrower reply, shown under their exact words."""
+    import translate
+    eng, _ = _engine()
+    try:
+        st = with_live_budget(request, _engine_call, eng.translate_reply, case_id, reply_id,
+                              _signed_in(request), body.target)
+    except translate.TranslationUnavailable as e:
+        raise HTTPException(503, str(e))
+    return _engine_view(st)
 
 
 @app.post("/v2/engine/cases/{case_id}/officer-decision")
@@ -947,13 +1115,17 @@ def engine_policy_search(case_id: str, body: OfficerSearchRequest):
 
 
 @app.get("/v2/chaser-list")
-def v2_chaser_list(silent_days: int = Query(3, ge=0, le=365)):
+def v2_chaser_list(silent_days: Optional[int] = Query(None, ge=0, le=365)):
     """Officer-only (gate.py): open Cases whose borrower has been silent for `silent_days` days or
-    more, with what is still outstanding and its clause citations. Facts only; sends and writes nothing."""
-    from lookup import PH_TZ
+    more, with what is still outstanding, its clause citations and where follow-ups stand. Facts
+    only; sends and writes nothing. Without `silent_days`, the reminder run's threshold is used, so
+    the default list is exactly who the scheduled run would remind."""
+    import autonomy
     eng, _ = _engine()
-    rows = eng.chaser_list(datetime.now(PH_TZ), silent_days=silent_days)
-    return {"silent_days": silent_days, "cases": rows}
+    reminder_days = autonomy.policy().silent_days
+    days = reminder_days if silent_days is None else silent_days
+    rows = eng.chaser_list(eng.clock(), silent_days=days)
+    return {"silent_days": days, "reminder_silent_days": reminder_days, "cases": rows}
 
 
 @app.get("/v2/metrics")

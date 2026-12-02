@@ -39,6 +39,11 @@ COLUMNS = [  # (column header, CaseMetrics field); order is the sheet's order
     ("Documents reused", "documents_reused"),
     ("Model calls", "model_calls"),
     ("Cost (USD, estimated)", "cost_usd"),
+    ("Follow-ups sent by the agent", "follow_ups_sent_on_their_own"),
+    ("Follow-ups sent by an officer", "follow_ups_sent_by_an_officer"),
+    ("Follow-ups held for an officer", "follow_ups_held"),
+    ("Follow-ups marked wrong", "follow_ups_marked_wrong"),
+    ("Seconds to first follow-up", "seconds_visit_to_first_follow_up"),
 ]
 HEADERS = [h for h, _ in COLUMNS]
 FIELDS = [f for _, f in COLUMNS]

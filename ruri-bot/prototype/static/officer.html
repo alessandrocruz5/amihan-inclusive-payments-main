@@ -55,6 +55,7 @@
   label.check { display:flex; gap:10px; align-items:flex-start; font-weight:600; margin:0 0 14px; cursor:pointer; font-size:15px; }
   label.check input { flex:none; margin:1px 0 0; }
   /* cash-flow evidence is not a sign of alteration: drawn neutral, in ink */
+  .translation { margin:8px 0 4px; padding:10px 12px; border-radius:10px; background:var(--paper-2); border:1px dashed var(--hair); color:var(--ink); }
   .flag.cashflow { border-color:var(--hair); background:var(--paper-2); }
   /* guided demo */
   #demo { margin-bottom:16px; }
@@ -151,6 +152,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     <button role="tab" data-view="officer" aria-selected="true">Cases</button>
     <button role="tab" data-view="audit" aria-selected="false">Case timeline</button>
     <button role="tab" data-view="metrics" aria-selected="false">Pilot metrics</button>
+    <button role="tab" data-view="agent" aria-selected="false">Agent activity</button>
     <button role="tab" data-view="v1" aria-selected="false">Quick gap list (v1)</button>
   </nav>
 
@@ -187,13 +189,14 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
           <tbody id="queue"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
         <p class="note">Statuses come from the synthetic sidecars (no API calls). Click a row to open a new case for it.</p>
       </section>
-      <section class="sheet" aria-labelledby="hChasers">
+      <section class="sheet" aria-labelledby="hChasers" style="grid-column:1 / -1">
         <h2 id="hChasers">Chaser list: silent borrowers</h2>
-        <p class="note">Open cases with items still outstanding and no decision yet, whose borrower has been silent for the chosen number of days. Facts only; nothing is sent to the borrower.</p>
+        <p class="note">Open cases with items still outstanding and no decision yet, whose borrower has been silent for the chosen number of days. Facts only. At the default threshold, this is the list the scheduled reminder run works from; in manual mode each reminder waits here for you to send.</p>
         <label class="note" for="silentDays">Silent for at least</label>
-        <input id="silentDays" type="number" min="0" max="365" value="3" style="width:5em"> <span class="note">days</span>
-        <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Days silent</th><th>Still outstanding (clause)</th><th class="hide-sm">Last borrower event</th></tr></thead>
-          <tbody id="chasers"><tr><td colspan="5" class="note">Loading...</td></tr></tbody></table></div>
+        <input id="silentDays" type="number" min="0" max="365" value="" style="width:5em"> <span class="note">days</span> <span class="note" id="silentDefault"></span>
+        <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Days silent</th><th>Still outstanding (clause)</th><th>Follow-up</th><th class="hide-sm">Last borrower event</th></tr></thead>
+          <tbody id="chasers"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
+        <div id="chaserErr" class="err" role="alert"></div>
       </section>
     </div>
 
@@ -301,6 +304,35 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     </section>
   </section>
 
+  <!-- supervised autonomy (ADR 0004, proposed): borrower follow-ups leaving the app -->
+  <section id="view-agent" hidden>
+    <section class="sheet">
+      <div class="row top between">
+        <h2 style="margin:0">Borrower follow-ups</h2>
+        <button id="agentRefresh" class="alt small" type="button">Refresh</button>
+      </div>
+      <p class="note">Gap-list messages and reminders on their way to borrowers. In <b>manual</b> mode an officer sends each one. In <b>supervised</b> mode the agent sends one on its own only when every check passes (approved template, cited items, nothing waiting for an officer, limits and sending hours); anything else waits here. Approve and decline are never the agent's. v1 sends to a test outbox only: no borrower is contacted.</p>
+      <div class="row top" id="agentMode" role="group" aria-label="Follow-up mode for all cases">
+        <span id="agentModeNow" class="note"></span>
+        <button id="agentManual" class="alt small" type="button">Set manual</button>
+        <button id="agentSupervised" class="alt small" type="button">Set supervised</button>
+      </div>
+      <div class="tiles" id="agentTiles"></div>
+    </section>
+    <section class="sheet">
+      <h2>Today's sample to check</h2>
+      <p class="note">Messages the agent sent on its own, picked by a fixed rule (10%, at least one a day). Mark each right or wrong. One marked wrong puts follow-ups back to manual for every case.</p>
+      <div id="agentSample"></div>
+    </section>
+    <section class="sheet">
+      <h2>All follow-ups today</h2>
+      <div class="tablewrap"><table><thead><tr><th>Case</th><th>Message</th><th>Status</th><th>Why held</th><th></th></tr></thead>
+        <tbody id="agentRows"><tr><td colspan="5" class="note">Loading...</td></tr></tbody></table></div>
+      <details style="margin-top:12px"><summary>Who changed the mode</summary><ul class="cited" id="agentLog"></ul></details>
+    </section>
+    <div id="agentErr" class="err" role="alert"></div>
+  </section>
+
   <!-- pilot metrics: every case on this server -->
   <section id="view-metrics" hidden>
     <section class="sheet">
@@ -371,12 +403,72 @@ let activeView = 'officer';
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   activeView = b.dataset.view;
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
-  ['officer', 'audit', 'metrics', 'v1'].forEach(v => $('view-' + v).hidden = v !== activeView);
-  $('picker').hidden = activeView === 'v1' || activeView === 'metrics';
+  ['officer', 'audit', 'metrics', 'v1', 'agent'].forEach(v => $('view-' + v).hidden = v !== activeView);
+  $('picker').hidden = activeView === 'v1' || activeView === 'metrics' || activeView === 'agent';
   if (activeView === 'officer') { if (!$('queue').dataset.loaded) loadQueue(); loadSessions(); logOfficerView(); }
   if (activeView === 'audit') loadAudit();
   if (activeView === 'metrics') loadMetrics();
+  if (activeView === 'agent') loadAgent();
 });
+
+// ---------- agent activity: borrower follow-ups (ADR 0004, proposed) ----------
+async function agentPost(url, body) {
+  $('agentErr').textContent = '';
+  try { await getJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
+  catch (e) { $('agentErr').textContent = e.message; }
+  loadAgent();
+}
+function msgUrl(r, act) { return '/v2/engine/cases/' + encodeURIComponent(r.case_id) + '/messages/' + encodeURIComponent(r.message_id) + '/' + act; }
+function smallBtn(label, onclick, cls) { const b = el('button', label, 'small ' + (cls || 'alt')); b.type = 'button'; b.onclick = onclick; return b; }
+async function loadAgent() {
+  let a;
+  try { a = await getJSON('/v2/autonomy'); } catch (e) { $('agentErr').textContent = e.message; return; }
+  $('agentModeNow').textContent = 'Mode for all cases: ' + a.mode + (a.forced_manual ? ' (forced by AUTONOMY_DISABLED)' : '') +
+    (a.settings_ok === false ? ' (settings unavailable: run migration 0004; every follow-up waits for an officer)' : '') + '.';
+  $('agentManual').disabled = a.mode === 'manual'; $('agentSupervised').disabled = a.mode === 'supervised' || a.forced_manual;
+  const c = a.counts, tiles = $('agentTiles'); tiles.replaceChildren();
+  [[c.sent_on_its_own, 'sent on their own'], [c.sent_by_an_officer, 'sent by an officer'], [c.held, 'waiting for an officer'],
+   [c.cancelled, 'cancelled'], [c.sample_checked + ' / ' + c.in_sample, 'sample checked'], [c.marked_wrong, 'marked wrong']]
+    .forEach(([v, l]) => { const t = el('div', null, 'tile'); t.appendChild(el('div', String(v), 'v')); t.appendChild(el('div', l, 'l')); tiles.appendChild(t); });
+  const sample = $('agentSample'); sample.replaceChildren();
+  const todo = a.messages.filter(r => r.in_sample);
+  if (!todo.length) sample.appendChild(el('p', 'Nothing to check: no message was sent on its own today.', 'note'));
+  todo.forEach(r => {
+    const d = el('div', null, 'reply');
+    d.appendChild(el('div', r.case_id + ' · ' + r.message_id + ' · ' + r.kind.replace('_', ' ') + ' · sent ' + (r.sent_at || '').replace('T', ' ').slice(0, 16), 'note'));
+    d.appendChild(el('pre', r.text));
+    if (r.review) d.appendChild(el('p', 'Checked by ' + r.review.officer + ': ' + r.review.verdict, 'note'));
+    else {
+      const row = el('div', null, 'row');
+      row.appendChild(smallBtn('Right', () => agentPost(msgUrl(r, 'review'), { verdict: 'right' })));
+      row.appendChild(smallBtn('Wrong', () => { if (confirm('Mark this message wrong? Follow-ups go back to manual for every case.')) agentPost(msgUrl(r, 'review'), { verdict: 'wrong' }); }));
+      d.appendChild(row);
+    }
+    sample.appendChild(d);
+  });
+  const tb = $('agentRows'); tb.replaceChildren();
+  if (!a.messages.length) { const tr = el('tr'); const td = cell(tr, 'No follow-ups today.', 'note'); td.colSpan = 5; tb.appendChild(tr); }
+  a.messages.forEach(r => {
+    const tr = el('tr'); cell(tr, r.case_id + ' · ' + r.applicant);
+    const m = el('td'); const det = el('details'); det.appendChild(el('summary', r.message_id + ' · ' + r.kind.replace('_', ' ') + ' · visit ' + r.visit));
+    det.appendChild(el('pre', r.text)); m.appendChild(det); tr.appendChild(m);
+    cell(tr, r.status === 'sent' ? 'sent by ' + (r.auto ? 'the agent' : r.sent_by) : r.status);
+    cell(tr, r.reasons.map(x => x.text).join('; '));
+    const act = el('td');
+    if (r.status === 'held') {
+      act.appendChild(smallBtn('Send', () => agentPost(msgUrl(r, 'send')), ''));
+      act.appendChild(document.createTextNode(' '));
+      act.appendChild(smallBtn('Cancel', () => agentPost(msgUrl(r, 'cancel'))));
+    }
+    tr.appendChild(act); tb.appendChild(tr);
+  });
+  const log = $('agentLog'); log.replaceChildren();
+  if (!a.settings.length) log.appendChild(el('li', 'Never changed: every case is manual (the default).'));
+  a.settings.forEach(e => log.appendChild(el('li', e.at.replace('T', ' ') + ' · ' + e.officer + ' set ' + e.scope + ' to ' + e.mode + (e.why ? ' (' + e.why + ')' : ''))));
+}
+$('agentRefresh').onclick = loadAgent;
+$('agentManual').onclick = () => agentPost('/v2/autonomy', { mode: 'manual', why: 'set on the officer screen' });
+$('agentSupervised').onclick = () => { if (confirm('Let the agent send gap lists and reminders on its own when every check passes?')) agentPost('/v2/autonomy', { mode: 'supervised', why: 'set on the officer screen' }); };
 
 // ---------- status banner ----------
 statusBanner(s => {
@@ -448,20 +540,44 @@ async function logOfficerView() {
   } catch (e) { $('v2err').textContent = e.message; }
 }
 
+// Where chasing stands for one Case: stopped, a message waiting (with a Send button), or reminders so far.
+function followUpCell(tr, c) {
+  const f = c.follow_up, td = cell(tr, '');
+  td.style.minWidth = '16em';
+  if (f.messages_stopped) { td.textContent = 'Borrower stopped messages'; return; }
+  const parts = [f.mode === 'supervised' ? 'Supervised' : 'Manual',
+    f.reminders_sent + ' of ' + (f.reminders_sent + f.reminders_left) + ' reminders sent'];
+  if (f.last_sent_at) parts.push('last ' + f.last_sent_at.replace('T', ' ').slice(0, 16));
+  td.appendChild(el('div', parts.join(' · ')));
+  f.waiting.forEach(m => {
+    const d = el('div', null, 'row');
+    d.appendChild(el('span', (m.kind === 'reminder' ? 'Reminder' : 'Gap list') + ' waiting' + (m.reasons.length ? ': ' + m.reasons.join('; ') : ''), 'note'));
+    d.appendChild(smallBtn('Send', async () => {
+      $('chaserErr').textContent = '';
+      try { await getJSON(msgUrl({ case_id: c.case_id, message_id: m.message_id }, 'send'), { method: 'POST' }); }
+      catch (e) { $('chaserErr').textContent = e.message; }
+      loadChasers();
+    }));
+    td.appendChild(d);
+  });
+}
 async function loadChasers() {
-  const tb = $('chasers');
-  const days = Math.max(0, Math.min(365, parseInt($('silentDays').value, 10) || 0));
+  const tb = $('chasers'), raw = $('silentDays').value;
+  const q = raw === '' ? '' : '?silent_days=' + Math.max(0, Math.min(365, parseInt(raw, 10) || 0));
   try {
-    const j = await getJSON('/v2/chaser-list?silent_days=' + days); tb.replaceChildren();
-    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No silent borrowers with items outstanding.', 'note').colSpan = 5; tb.appendChild(tr); return; }
+    const j = await getJSON('/v2/chaser-list' + q); tb.replaceChildren();
+    if (raw === '') $('silentDays').value = j.silent_days;
+    $('silentDefault').textContent = '(reminders go out after ' + j.reminder_silent_days + ')';
+    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No silent borrowers with items outstanding.', 'note').colSpan = 6; tb.appendChild(tr); return; }
     j.cases.forEach(c => {
       const tr = el('tr');
       cell(tr, c.case_id); cell(tr, c.applicant); cell(tr, String(c.days_silent));
       cell(tr, c.open_items.map(i => i.item + ' (' + i.clauses.join(', ') + ')').join('; '));
+      followUpCell(tr, c);
       cell(tr, c.last_borrower_event.replace('T', ' ').slice(0, 16), 'hide-sm');
       tb.appendChild(tr);
     });
-  } catch (e) { tb.replaceChildren(); const tr = el('tr'); cell(tr, 'Could not load the chaser list: ' + e.message).colSpan = 5; tb.appendChild(tr); }
+  } catch (e) { tb.replaceChildren(); const tr = el('tr'); cell(tr, 'Could not load the chaser list: ' + e.message).colSpan = 6; tb.appendChild(tr); }
 }
 $('silentDays').onchange = loadChasers;
 
@@ -695,6 +811,9 @@ async function loadMetrics() {
     tile(box, s.documents_read + ' / ' + s.documents_reused, 'documents read / reused', null, j.definitions.documents_reused);
     tile(box, s.median_agent_processing_ms == null ? '—' : (s.median_agent_processing_ms / 1000).toFixed(1) + ' s', 'median RuriBot processing per case');
     tile(box, s.replies_for_officer + ' / ' + s.replies, 'replies passed to officer / total');
+    tile(box, s.follow_ups_sent_on_their_own + ' / ' + s.follow_ups_sent_by_an_officer, 'follow-ups sent by the agent / by an officer', null, j.definitions.follow_ups_sent_on_their_own);
+    tile(box, s.follow_ups_held + ' · ' + s.follow_ups_marked_wrong + ' wrong', 'follow-ups held for an officer · marked wrong', null, j.definitions.follow_ups_held);
+    tile(box, dur(s.median_seconds_visit_to_first_follow_up), 'median time to the first follow-up', null, j.definitions.seconds_visit_to_first_follow_up);
     if (s.cases_without_plan_data) tile(box, String(s.cases_without_plan_data), 'cases opened before loop data existed');
     const tb = $('metricRows'); tb.replaceChildren();
     if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No cases on this server yet.', 'note').colSpan = 10; tb.appendChild(tr); }
@@ -779,10 +898,28 @@ function renderReplies() {
   current.replies.slice().reverse().forEach(x => {
     const rd = x.reading || { links: [], officer_reasons: [], needs_officer: false, interpreter: '?' };
     const d = el('div', null, 'reply' + (rd.needs_officer ? ' officer' : ''));
-    const head = el('div', x.reply_id + ' · visit ' + x.visit + ' · ' + x.at.replace('T', ' ').slice(0, 19) + ' · read by ' + rd.interpreter + ' ', 'note');
+    const head = el('div', x.reply_id + ' · visit ' + x.visit + ' · ' + x.at.replace('T', ' ').slice(0, 19) + ' · read by ' + rd.interpreter +
+      (x.input === 'voice' ? ' · spoken, then checked by the borrower' : '') + ' ', 'note');
     if (rd.needs_officer) head.appendChild(el('span', 'needs officer', 'pill more_info_requested'));
     d.appendChild(head);
     d.appendChild(highlighted(x.text, rd.links.map(l => l.span)));
+    // a translation for the officer: under the borrower's exact words, never instead of them (ADR 0006)
+    if (x.translation) {
+      const tr = el('div', null, 'translation');
+      tr.appendChild(el('div', 'Translation (' + (x.translation.target === 'en' ? 'English' : 'Filipino') + ', Claude, may be wrong) · asked by ' + x.translation.requested_by, 'note'));
+      tr.appendChild(el('div', x.translation.text));
+      d.appendChild(tr);
+    } else {
+      const b = el('button', 'Translate to English', 'alt small'); b.type = 'button';
+      b.onclick = async () => {
+        b.disabled = true;
+        try {
+          show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies/' + encodeURIComponent(x.reply_id) + '/translate',
+            { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target: 'en' }) }));
+        } catch (e) { b.disabled = false; b.replaceWith(el('div', e.message, 'note')); }
+      };
+      d.appendChild(b);
+    }
     if (rd.links.length) {
       const ul = el('ul', null, 'cited');
       rd.links.forEach(l => {

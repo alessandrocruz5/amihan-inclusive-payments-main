@@ -13,7 +13,7 @@ import pytest
 import app
 from conftest import officer_env, sign_in_officer
 
-FACT_KEYS = {"case_id", "applicant", "days_silent", "last_borrower_event", "open_items", "more_info_requested"}
+FACT_KEYS = {"case_id", "applicant", "days_silent", "last_borrower_event", "open_items", "more_info_requested", "follow_up"}
 
 
 @pytest.fixture

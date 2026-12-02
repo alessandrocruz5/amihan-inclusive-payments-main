@@ -29,70 +29,92 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 
   <section id="view-borrower">
     <!-- Start an application: three numbered steps -->
+    <!-- No application yet: the chat starts here. The bank greets the borrower in their language; one tap
+         (or their own words) starts the application. The presenter picks which synthetic borrower to play
+         in the "For the presenter" box below. -->
     <div id="empty" hidden>
-      <section class="card intro" aria-labelledby="hApply">
-        <h1 id="hApply" data-t="applyTitle"></h1>
-        <p class="hint" data-t="applyHint"></p>
-      </section>
-      <section class="card">
-        <p class="step"><span class="n">1</span><label for="applyWho" data-t="step1"></label></p>
-        <select id="applyWho"></select>
-        <p class="hint">Synthetic borrowers only: never type a real person's details.</p>
-      </section>
-      <section class="card">
-        <p class="step"><span class="n">2</span><span data-t="step2"></span></p>
-        <div class="langs" id="applyLangs" role="group"></div>
-      </section>
-      <section class="card">
-        <p class="step"><span class="n">3</span><label for="applyText" data-t="step3"></label></p>
-        <textarea id="applyText" rows="3" maxlength="1000"></textarea>
-        <p class="hint" data-t="step3hint"></p>
-        <button id="sendApply" class="big" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span data-t="sendApply"></span></button>
+      <section class="card chatcard" aria-labelledby="hStart">
+        <h2 id="hStart" data-t="messages"></h2>
+        <div class="chat" id="startChat" aria-live="polite"></div>
+        <div id="startBox">
+          <div class="samples"><button id="startApply" class="primary" type="button"><span data-t="startApplyBtn"></span></button></div>
+          <div class="send">
+            <textarea id="applyText" rows="1" maxlength="1000" aria-labelledby="hStart"></textarea>
+            <button id="sendApply" type="button"><span data-t="send"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
+          </div>
+        </div>
       </section>
     </div>
 
     <!-- An open application -->
+    <!-- An open application: one chat (chat plan v1). What is still needed sits pinned on top; papers go
+         in as photos from the chat; tap replies come first. -->
     <div id="caseBox" hidden>
       <p class="hello" id="hello"></p>
-      <section class="card status" id="statusCard" aria-live="polite">
-        <div class="badge" id="statusIco" aria-hidden="true"></div>
-        <div><h1 id="statusTitle"></h1><p id="statusText"></p></div>
-      </section>
-
-
-      <section class="card" aria-labelledby="hNeed">
-        <h2 id="hNeed" data-t="papers"></h2>
-        <ul class="papers" id="checklist"></ul>
-      </section>
-
-      <section class="card" id="visit" aria-labelledby="hVisit" hidden>
-        <h2 id="hVisit" data-t="sendPhotos"></h2>
-        <div class="pick">
-          <input id="visitFiles" type="file" multiple accept="image/*,application/pdf">
-          <label for="visitFiles"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span data-t="pickPhotos"></span></label>
+      <section class="summary status" id="statusCard" aria-live="polite">
+        <div class="sumrow">
+          <button class="sumhead" id="sumToggle" type="button" aria-expanded="false" aria-controls="sumList">
+            <span class="badge" id="statusIco" aria-hidden="true"></span>
+            <span class="sumtext"><b id="statusTitle"></b></span>
+            <svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <button class="listen" id="sumListen" type="button" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg><span data-t="listen"></span></button>
         </div>
-        <p class="chosen" id="chosen" hidden></p>
-        <label class="ack" for="visitAck"><input id="visitAck" type="checkbox"> These are synthetic test documents only</label>
-        <button id="sendVisit" class="big" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span data-t="sendPapers"></span></button>
-        <p class="datanotice" id="dataNotice"><b>Synthetic test documents only.</b> In live mode, uploaded documents are sent to Anthropic's Claude API to be read. This app does not store them. Never upload a real borrower's papers.</p>
+        <div id="sumList" hidden>
+          <p id="statusText"></p>
+          <h2 id="hNeed" data-t="papers"></h2>
+          <ul class="papers" id="checklist"></ul>
+        </div>
       </section>
 
-      <section class="card" aria-labelledby="hChat">
+      <section class="card chatcard" aria-labelledby="hChat">
         <h2 id="hChat" data-t="messages"></h2>
         <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="msgnote" id="msgNote">
+          <p data-t="hoursNote"></p>
+          <p id="stopHow" data-t="stopHow"></p>
+          <p id="stoppedNote" class="stopped" data-t="stopped" hidden></p>
+          <button id="stopMessages" class="alt small" type="button"><span data-t="stopBtn"></span></button>
+        </div>
         <div id="replyBox">
           <label id="hReply" data-t="tapReply"></label>
           <div class="samples" id="replySamples"></div>
+          <div class="tray" id="visit" hidden>
+            <p class="chosen" id="chosen" hidden></p>
+            <label class="ack" for="visitAck"><input id="visitAck" type="checkbox"> These are synthetic test documents only</label>
+            <button id="sendVisit" class="big" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg><span data-t="sendPapers"></span></button>
+            <p class="datanotice" id="dataNotice"><b>Synthetic test documents only.</b> In live mode, uploaded documents are sent to Anthropic's Claude API to be read. This app does not store them. Never upload a real borrower's papers.</p>
+          </div>
+          <div class="voicebox" id="voiceBox" hidden>
+            <label class="ack" for="voiceAck"><input id="voiceAck" type="checkbox"> These are synthetic test voices only</label>
+            <p class="note" id="voiceWhere"></p>
+            <button id="voiceStart" class="small" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg><span data-t="voiceStart"></span></button>
+          </div>
+          <p class="voicestate" id="voiceState" role="status" hidden></p>
           <div class="send">
-            <textarea id="replyText" rows="2" maxlength="1000" aria-labelledby="hReply"></textarea>
+            <input id="visitFiles" class="vh" type="file" multiple accept="image/*,application/pdf">
+            <label class="attach" id="attachBtn" for="visitFiles"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span class="vh" data-t="pickPhotos"></span></label>
+            <button class="mic" id="micBtn" type="button" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg><span class="vh" data-t="speak"></span></button>
+            <textarea id="replyText" rows="1" maxlength="1000" aria-labelledby="hReply"></textarea>
             <button id="sendReply" type="button"><span data-t="send"></span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
           </div>
         </div>
       </section>
     </div>
 
-    <details class="presenter">
+    <details class="presenter" id="presenterBox">
       <summary>For the presenter</summary>
+      <div id="phoneCheck">
+        <button id="phoneCheckBtn" class="alt small" type="button">Check this phone</button>
+        <p class="note">What this phone can do for read-aloud and talk-to-reply, per language. Nothing is recorded and nothing is sent.</p>
+        <div class="tablewrap" id="phoneCheckOut" hidden><table><thead><tr><th>Language</th><th>Read aloud (on the phone)</th><th>Talk to reply</th></tr></thead><tbody id="phoneCheckRows"></tbody></table></div>
+        <p class="note" id="phoneCheckMore"></p>
+      </div>
+      <div id="demoWho">
+        <label for="applyWho">Which synthetic borrower you play</label>
+        <select id="applyWho"></select>
+        <p class="note">Synthetic borrowers only: never type a real person's details. Starting an application sends this borrower's sample documents with it.</p>
+      </div>
       <p><b>Simulated.</b> A presenter plays the borrower here to show what the borrower would see. No real borrower uses this screen, and it takes synthetic documents only. RuriBot answers questions about what to bring, citing the bank's checklist; anything it cannot answer goes to a loan officer. A reply never changes the file: documents do. A loan officer makes every decision.</p>
       <div id="banner" hidden></div>
       <p id="caseMeta" class="note"></p>
@@ -129,6 +151,21 @@ const UI = {
     reviewed: 'A loan officer has checked your papers. The bank will contact you about the result.',
     wait: 'Sending… please wait', needPhoto: 'Choose a photo first.', needText2: 'Write a message first.',
     needTick: 'Tick the box "These are synthetic test documents only" first.',
+    listen: 'Listen', stopListen: 'Stop',
+    startHello: "Good day! I'm the bank's helper for farm loans. Tap the button below to start, or type your own message.",
+    startApplyBtn: 'I want to apply for a farm loan', startApplyText: 'Good day. I want to apply for a farm loan.',
+    speak: 'Speak', voiceStart: 'Start speaking', listening: 'Listening… tap the microphone again to stop.',
+    voiceLocal: 'Your voice is written down on this phone.',
+    voiceCloud: "Your voice is sent to the browser's speech service to be written down (test only).",
+    voiceCheck: 'Check the words, then tap Send.', voiceNoLang: 'Speaking is not available for your language on this phone.',
+    voiceNoMic: 'Allow the microphone to speak a reply.', voiceNone: 'Nothing was heard. Tap the microphone and try again.',
+    voiceFailed: "Speaking didn't work this time. Please type your reply.",
+    hoursNote: 'The bank sends messages only between 8 AM and 7 PM.',
+    stopHow: 'To stop messages, reply STOP, TIGIL or HUNONG, or tap the button.',
+    stopBtn: 'Stop messages', stopText: 'STOP: please stop sending me messages.',
+    stopConfirm: 'Stop all messages from the bank? You can still reply here and bring your papers.',
+    stopped: 'Messages are stopped. You can still reply here or bring your papers.',
+    sentPhone: 'Sent to your phone', testOutbox: ' (test: no real text yet)', reminder: 'Reminder',
   },
   tl: {
     applyTitle: 'Mag-apply ng pautang para sa sakahan', applyHint: 'Tatlong madaling hakbang. Ang loan officer ang magpapasya.',
@@ -150,6 +187,21 @@ const UI = {
     reviewed: 'Nasuri na ng loan officer ang iyong papeles. Kokontakin ka ng bangko tungkol sa resulta.',
     wait: 'Ipinapadala… sandali lang', needPhoto: 'Pumili muna ng litrato.', needText2: 'Magsulat muna ng mensahe.',
     needTick: 'I-tsek muna ang kahon na "These are synthetic test documents only".',
+    listen: 'Pakinggan', stopListen: 'Itigil',
+    startHello: 'Magandang araw! Ako ang katulong ng bangko para sa pautang pansakahan. Pindutin ang button sa ibaba para magsimula, o mag-type ng sarili mong mensahe.',
+    startApplyBtn: 'Gusto kong mag-apply ng pautang pansakahan', startApplyText: 'Magandang araw po. Gusto ko pong mag-apply ng pautang pansakahan.',
+    speak: 'Magsalita', voiceStart: 'Magsimulang magsalita', listening: 'Nakikinig… pindutin ulit ang mikropono para huminto.',
+    voiceLocal: 'Isinusulat ang boses mo sa cellphone na ito.',
+    voiceCloud: 'Ipinapadala ang boses mo sa speech service ng browser para maisulat (test lang).',
+    voiceCheck: 'Tingnan ang mga salita, saka pindutin ang Ipadala.', voiceNoLang: 'Hindi pa puwedeng magsalita sa wika mo sa cellphone na ito.',
+    voiceNoMic: 'Payagan ang mikropono para makapagsalita.', voiceNone: 'Walang narinig. Pindutin ang mikropono at subukan ulit.',
+    voiceFailed: 'Hindi gumana ang pagsasalita ngayon. Paki-type na lang ang sagot mo.',
+    hoursNote: 'Nagpapadala lang ang bangko ng mensahe mula 8 ng umaga hanggang 7 ng gabi.',
+    stopHow: 'Para itigil ang mga mensahe, mag-reply ng STOP, TIGIL o HUNONG, o pindutin ang button.',
+    stopBtn: 'Itigil ang mga mensahe', stopText: 'TIGIL: pakitigil na po ang pagpapadala ng mensahe.',
+    stopConfirm: 'Itigil ang lahat ng mensahe mula sa bangko? Puwede ka pa ring mag-reply dito at magdala ng papeles.',
+    stopped: 'Itinigil na ang mga mensahe. Puwede ka pa ring mag-reply dito o magdala ng papeles.',
+    sentPhone: 'Ipinadala sa cellphone mo', testOutbox: ' (test: wala pang totoong text)', reminder: 'Paalala',
   },
   ceb: {
     applyTitle: 'Pag-apply og pautang para sa uma', applyHint: 'Tulo ka sayon nga lakang. Ang loan officer ang modesisyon.',
@@ -171,6 +223,21 @@ const UI = {
     reviewed: 'Nasusi na sa loan officer ang imong papeles. Kontakon ka sa bangko bahin sa resulta.',
     wait: 'Gipadala… kadiyot lang', needPhoto: 'Pili una og litrato.', needText2: 'Pagsulat una og mensahe.',
     needTick: 'I-tsek una ang kahon nga "These are synthetic test documents only".',
+    listen: 'Paminawa', stopListen: 'Hunong',
+    startHello: 'Maayong adlaw! Ako ang katabang sa bangko para sa pautang sa uma. Pindota ang button sa ubos aron magsugod, o i-type ang imong kaugalingong mensahe.',
+    startApplyBtn: 'Gusto ko mo-apply og pautang sa uma', startApplyText: 'Maayong adlaw. Gusto ko mo-apply og pautang sa uma.',
+    speak: 'Pagsulti', voiceStart: 'Sugdi pagsulti', listening: 'Naminaw… pindota pag-usab ang mikropono aron mohunong.',
+    voiceLocal: 'Gisulat ang imong tingog niining cellphone.',
+    voiceCloud: 'Gipadala ang imong tingog sa speech service sa browser aron masulat (test ra).',
+    voiceCheck: 'Susiha ang mga pulong, dayon pindota ang Ipadala.', voiceNoLang: 'Dili pa mahimo ang pagsulti sa imong pinulongan niining cellphone.',
+    voiceNoMic: 'Tugoti ang mikropono aron makasulti.', voiceNone: 'Walay nadungog. Pindota ang mikropono ug sulayi pag-usab.',
+    voiceFailed: 'Wala molihok ang pagsulti karon. Palihug i-type na lang ang imong tubag.',
+    hoursNote: 'Magpadala lang ang bangko og mensahe gikan 8 sa buntag hangtod 7 sa gabii.',
+    stopHow: 'Aron mohunong ang mga mensahe, i-reply ang STOP, TIGIL o HUNONG, o pindota ang button.',
+    stopBtn: 'Hunonga ang mga mensahe', stopText: 'HUNONG: palihug hunonga na ang pagpadala og mensahe.',
+    stopConfirm: 'Hunongon ang tanang mensahe gikan sa bangko? Mahimo ka gihapon mo-reply diri ug magdala og papeles.',
+    stopped: 'Gihunong na ang mga mensahe. Mahimo ka gihapon mo-reply diri o magdala og papeles.',
+    sentPhone: 'Gipadala sa imong cellphone', testOutbox: ' (test: wala pay tinuod nga text)', reminder: 'Pahinumdom',
   },
 };
 const UI_LANG = { en: 'en', tl: 'tl', taglish: 'tl', ilo: 'tl', hil: 'tl', ceb: 'ceb' };
@@ -185,9 +252,10 @@ function setUi(code, remember) {
   $('replyText').placeholder = ui === 'en' ? 'Type your message' : ui === 'tl' ? 'I-type ang iyong mensahe' : 'I-type ang imong mensahe';
   [...$('langbar').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ui === ui)));
   if (current) show(current);
+  else if (typeof drawStart === 'function' && !$('empty').hidden) drawStart();
 }
 UI_NAMES.forEach(([code, name]) => {
-  const b = el('button', name); b.type = 'button'; b.dataset.ui = code; b.onclick = () => setUi(code, true);
+  const b = el('button', name); b.type = 'button'; b.dataset.ui = code; b.onclick = () => { uiPicked = true; setUi(code, true); };
   $('langbar').appendChild(b);
 });
 
@@ -195,7 +263,7 @@ let current = null;
 const caseId = new URLSearchParams(location.search).get('case');
 
 function busy(on) {
-  ['simulate', 'sendVisit', 'sendReply', 'sendApply'].forEach(id => $(id).disabled = on);
+  ['simulate', 'sendVisit', 'sendReply', 'sendApply', 'startApply', 'stopMessages'].forEach(id => $(id).disabled = on);
   $('waitMsg').hidden = !on; $('waitMsg').textContent = on ? t('wait') : '';
 }
 function fail(msg) { $('err').textContent = msg; $('err').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
@@ -219,6 +287,8 @@ const PATHS = {
   check: ['M20 6 9 17l-5-5'], alert: ['M12 6v8', 'M12 18h.01'], question: ['M9 9a3 3 0 1 1 4.2 2.8c-.8.4-1.2 1-1.2 1.9V14', 'M12 18h.01'],
   replace: ['M3 12a9 9 0 0 1 15-6.7L21 8', 'M21 3v5h-5', 'M21 12a9 9 0 0 1-15 6.7L3 16', 'M3 21v-5h5'],
   file: ['M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z', 'M14 3v6h6'],
+  phone: ['M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M11 18h2'],
+  speaker: ['M11 5 6 9H3v6h3l5 4z', 'M15.5 8.5a5 5 0 0 1 0 7', 'M18.5 5.5a9 9 0 0 1 0 13'],
 };
 function icon(name) {
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
@@ -226,9 +296,149 @@ function icon(name) {
   (PATHS[name] || []).forEach(d => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); });
   return svg;
 }
+// ---------- Listen: bank messages read aloud on the phone itself (chat plan v1, D4) ----------
+// Only voices the phone runs itself (localService): nothing is sent anywhere to be spoken. A language
+// with no such voice gets no Listen button, rather than being read with the wrong voice. Clause
+// codes like [POL-AGRI-1.6] are skipped when reading.
+const SPEECH = { en: ['en'], tl: ['fil', 'tl'], taglish: ['fil', 'tl'], ceb: ['ceb'], ilo: ['ilo'], hil: ['hil'] };
+let speaking = null;
+function voiceFor(lang) {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = speechSynthesis.getVoices().filter(v => v.localService);
+  for (const p of SPEECH[lang] || []) {
+    const v = voices.find(x => x.lang.toLowerCase().replace('_', '-').split('-')[0] === p);
+    if (v) return v;
+  }
+  return null;
+}
+function spoken(text) { return String(text || '').replace(/\[[A-Z0-9][A-Z0-9 ,.\-]*\]/g, '').replace(/\s+/g, ' ').trim(); }
+function stopSpeaking() {
+  if (speaking) { speaking.btn.classList.remove('on'); speaking.btn.querySelector('span').textContent = t('listen'); }
+  speaking = null;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+}
+function setListen(btn, text, lang) {
+  const v = voiceFor(lang);
+  btn.hidden = !v;
+  if (!v) return btn;
+  btn.onclick = () => {
+    const again = speaking && speaking.btn === btn;
+    stopSpeaking();
+    if (again) return;  // a second tap stops it
+    const u = new SpeechSynthesisUtterance(spoken(text));
+    u.voice = v; u.lang = v.lang; u.rate = 0.92;
+    u.onend = u.onerror = () => { if (speaking && speaking.btn === btn) stopSpeaking(); };
+    speaking = { btn }; btn.classList.add('on'); btn.querySelector('span').textContent = t('stopListen');
+    speechSynthesis.speak(u);
+  };
+  return btn;
+}
+function addListen(bubbleEl, text, lang) {
+  const b = el('button', null, 'listen'); b.type = 'button';
+  b.appendChild(icon('speaker')); b.appendChild(el('span', t('listen')));
+  if (setListen(b, text, lang).hidden) return;
+  bubbleEl.appendChild(b);
+}
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = () => { if (current) show(current); };  // voices load late on some phones
+
+// ---------- Talk to reply (chat plan v2, ADR 0006 proposed): test voices only ----------
+// The browser's speech recognition writes the words into the reply box; the borrower checks them and
+// taps Send. On-device recognition where the browser offers it for the language; otherwise the page
+// says the voice goes to the browser's speech service. The app never keeps audio.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const HEARS = { en: 'en-PH', tl: 'fil-PH', taglish: 'fil-PH', ceb: 'ceb-PH' };  // no Ilocano or Hiligaynon yet
+let voiceUsed = false, recog = null, voiceLang = null, voiceLocal = false, voiceRefused = new Set();
+function caseLang(j) {
+  const last = j.rounds[j.rounds.length - 1];
+  return (last && last.message && last.message.language_requested) || j.case.preferred_language || ui;
+}
+function setVoice(j) {
+  voiceLang = HEARS[caseLang(j)] || null;
+  $('micBtn').hidden = !(SR && voiceLang && !voiceRefused.has(voiceLang)) || j.officer_decision !== 'pending';
+}
+function voiceSay(key) { $('voiceState').hidden = false; $('voiceState').textContent = t(key); }
+async function whereVoiceGoes() {
+  voiceLocal = false;
+  try {
+    if (SR && SR.available) voiceLocal = (await SR.available({ langs: [voiceLang], processLocally: true })) === 'available';
+  } catch (_) { voiceLocal = false; }
+  $('voiceWhere').textContent = t(voiceLocal ? 'voiceLocal' : 'voiceCloud');
+}
+function startListening() {
+  const before = $('replyText').value.trim();
+  recog = new SR(); recog.lang = voiceLang; recog.interimResults = true; recog.continuous = false;
+  if (voiceLocal && 'processLocally' in recog) recog.processLocally = true;
+  let heard = '', failed = false;
+  recog.onresult = e => {
+    heard = [...e.results].map(r => r[0].transcript).join(' ').trim();
+    $('replyText').value = (before ? before + ' ' : '') + heard;
+  };
+  recog.onerror = e => {
+    if (e.error === 'language-not-supported') { voiceRefused.add(voiceLang); $('micBtn').hidden = true; voiceSay('voiceNoLang'); }
+    else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') voiceSay('voiceNoMic');
+    else if (e.error === 'no-speech' || e.error === 'aborted') voiceSay('voiceNone');
+    else voiceSay('voiceFailed');  // no network, no microphone, or anything else: typing still works
+    failed = true;
+  };
+  recog.onend = () => {
+    $('micBtn').classList.remove('on'); recog = null;
+    if (heard) { voiceUsed = true; voiceSay('voiceCheck'); $('replyText').focus(); }
+    else if (!failed) voiceSay('voiceNone');
+  };
+  $('micBtn').classList.add('on'); voiceSay('listening');
+  try { recog.start(); } catch (_) { $('micBtn').classList.remove('on'); recog = null; voiceSay('voiceFailed'); }
+}
+$('micBtn').onclick = async () => {
+  if (recog) { recog.stop(); return; }
+  if (!$('voiceAck').checked) { await whereVoiceGoes(); $('voiceBox').hidden = false; $('voiceAck').focus(); return; }
+  startListening();
+};
+$('voiceStart').onclick = () => {
+  if (!$('voiceAck').checked) { fail(t('needTick').replace('documents', 'voices')); $('voiceAck').focus(); return; }
+  $('voiceBox').hidden = true; startListening();
+};
+
+// ---------- Check this phone (presenter): what read-aloud and talk-to-reply can do here ----------
+// Reads the browser's capabilities only: no recording, no microphone prompt, nothing sent.
+$('phoneCheckBtn').onclick = async () => {
+  const rows = $('phoneCheckRows'); rows.replaceChildren();
+  const voices = 'speechSynthesis' in window ? speechSynthesis.getVoices() : [];
+  const langs = [['English', 'en', 'en-PH'], ['Tagalog / Filipino', 'tl', 'fil-PH'], ['Cebuano', 'ceb', 'ceb-PH'],
+                 ['Ilocano', 'ilo', null], ['Hiligaynon', 'hil', null]];
+  for (const [name, code, hear] of langs) {
+    const prefixes = SPEECH[code] || [code];
+    const mine = voices.filter(v => prefixes.includes(v.lang.toLowerCase().replace('_', '-').split('-')[0]));
+    const local = mine.filter(v => v.localService);
+    const say = local.length ? 'yes (' + local.length + ' on-phone voice' + (local.length > 1 ? 's' : '') + ')'
+      : mine.length ? 'no (only online voices: hidden by design)' : 'no voice';
+    let talk = 'not offered for this language';
+    if (hear) {
+      if (!SR) talk = 'not supported by this browser';
+      else if (SR.available) {
+        try {
+          const st = await SR.available({ langs: [hear], processLocally: true });
+          talk = st === 'available' ? 'yes, on the phone' : st === 'downloadable' ? 'on the phone after a language download; otherwise online' : 'online only (voice goes to the browser\'s speech service)';
+        } catch (_) { talk = 'online only (voice goes to the browser\'s speech service)'; }
+      } else talk = 'online only (voice goes to the browser\'s speech service)';
+    }
+    const tr = el('tr'); cell(tr, name); cell(tr, say); cell(tr, talk); rows.appendChild(tr);
+  }
+  $('phoneCheckOut').hidden = false;
+  $('phoneCheckMore').textContent = 'Browser: ' + navigator.userAgent.replace(/\s*\(KHTML[^)]*\)/, '') + ' · secure page: ' + (window.isSecureContext ? 'yes' : 'no (the microphone needs https)') +
+    ' · voices on this phone: ' + voices.length + (voices.length ? '' : ' (some phones load voices late: tap again in a moment)');
+};
+
+// a follow-up that left the app: say so, and say when v1's test outbox stood in for a real text
+function phoneNote(f) {
+  const p = el('p', null, 'note sentnote'); p.appendChild(icon('phone'));
+  p.appendChild(document.createTextNode(' ' + t('sentPhone') + (f.channel === 'sms' ? '' : t('testOutbox'))));
+  return p;
+}
 const ICON = { present: 'check', missing: 'alert', problem: 'replace' };
 
 function show(j) {
+  stopSpeaking();
+  $('demoWho').hidden = true;  // the presenter's borrower picker is for starting an application only
   current = j;
   $('empty').hidden = true; $('caseBox').hidden = false;
   $('back').href = '/?open=' + encodeURIComponent(j.engine_case_id);
@@ -245,8 +455,9 @@ function show(j) {
   else if (need) { kind = 'need'; ico = 'alert'; title = t('needTitle')(need); text = t('needText'); }
   else if (j.open_request) { kind = 'wait'; ico = 'question'; title = t('askTitle'); text = t('askText'); }
   else { kind = 'done'; ico = 'check'; title = t('doneTitle'); text = t('doneText'); }
-  $('statusCard').className = 'card status ' + kind;
+  $('statusCard').className = 'summary status ' + kind;
   $('statusIco').replaceChildren(icon(ico)); $('statusTitle').textContent = title; $('statusText').textContent = text;
+  setListen($('sumListen'), title + '. ' + text, ui);
 
   // the papers: icon + word + colour, never colour alone
   const ul = $('checklist'); ul.replaceChildren();
@@ -271,9 +482,16 @@ function show(j) {
     up.appendChild(el('div', t('sent')(names.length)));
     up.appendChild(thumbs(sid, names)); chat.appendChild(up);
     const b = bubble(t('bank'), 'bank');
-    if (r.message) { b.appendChild(el('pre', r.message.text)); const n = reviewNote(r.message); if (n) b.appendChild(n); }
-    else b.appendChild(el('div', t('nothingMore')));
+    if (r.message) { b.appendChild(el('pre', r.message.text)); const n = reviewNote(r.message); if (n) b.appendChild(n); addListen(b, r.message.text, r.message.language_used); }
+    else { b.appendChild(el('div', t('nothingMore'))); addListen(b, t('nothingMore'), ui); }
+    const sentHere = (j.follow_ups || []).filter(f => f.visit === r.round);
+    const gap = sentHere.find(f => f.kind === 'gap_list');
+    if (gap) b.appendChild(phoneNote(gap));
     chat.appendChild(b);
+    sentHere.filter(f => f.kind === 'reminder').forEach(f => {  // reminders the bank sent for this visit
+      const m = bubble(t('bank') + ' · ' + t('reminder'), 'bank');
+      m.appendChild(el('pre', f.text)); m.appendChild(phoneNote(f)); addListen(m, f.text, f.language); chat.appendChild(m);
+    });
     j.officer_actions.filter(a => a.visit === r.round).map(a => ({ seq: a.seq, a }))
       .concat(j.replies.filter(x => x.visit === r.round).map(x => ({ seq: x.seq, x })))
       .sort((p, q) => p.seq - q.seq)
@@ -284,6 +502,7 @@ function show(j) {
           if (x.answer) {
             const ans = bubble(t('bank') + (x.reading && x.reading.needs_officer ? ' · ' + t('toOfficer') : ''), 'bank');
             ans.appendChild(el('pre', x.answer.text)); const n = reviewNote(x.answer); if (n) ans.appendChild(n);
+            addListen(ans, x.answer.text, x.answer.language_used);
             chat.appendChild(ans);
           }
           return;
@@ -291,18 +510,25 @@ function show(j) {
         if (a.message) {  // a loan officer's request reaches the borrower as one cited message
           const m = bubble(t('officer'), 'bank');
           m.appendChild(el('pre', a.message.text)); const n = reviewNote(a.message); if (n) m.appendChild(n);
+          addListen(m, a.message.text, a.message.language_used);
           chat.appendChild(m);
         } else if (a.decision !== 'more_info_requested') {
           const m = bubble(t('bank'), 'bank');
-          m.appendChild(el('div', t('reviewed')));
+          m.appendChild(el('div', t('reviewed'))); addListen(m, t('reviewed'), ui);
           chat.appendChild(m);
         }
       });
   });
   chat.scrollTop = chat.scrollHeight;
 
+  // stopping messages: the borrower's own choice, shown back to them
+  $('stoppedNote').hidden = !j.messages_stopped; $('stopMessages').hidden = !!j.messages_stopped; $('stopHow').hidden = !!j.messages_stopped;
+  $('msgNote').hidden = j.officer_decision !== 'pending';
+
   // another visit is possible while anything is outstanding, until the case is closed
-  $('visit').hidden = !(last.message || j.open_request) || closed;
+  setVoice(j);
+  const canSend = !!(last.message || j.open_request) && !closed;
+  $('attachBtn').hidden = !canSend; if (!canSend) $('visit').hidden = true;
   $('simulate').hidden = !(j.case.followup_available && j.rounds.length === 1);
   const fu = $('fuLinks'); fu.replaceChildren();
   if (j.case.followup_available) getJSON('/v2/cases/' + encodeURIComponent(sid)).then(c => c.followup_files.forEach(n => {
@@ -311,65 +537,57 @@ function show(j) {
   else fu.textContent = 'none for this case.';
 }
 
-// Applying by chat: the borrower starts the Case (diagram: Borrower -> "Applies" -> 1 Plan).
-const APPLY_TEXT = {
-  en: 'Good day. I would like to apply for a farm production loan. I am sending my documents now.',
-  tl: 'Magandang araw po. Gusto ko pong mag-apply ng pautang para sa aking sakahan. Ipinapadala ko na po ang aking mga dokumento.',
-  ceb: 'Maayong adlaw. Gusto unta ko mo-apply og pautang para sa akong uma. Ipadala na nako ang akong mga dokumento.',
-  taglish: 'Hi po, gusto ko sanang mag-apply ng farm loan. Sinend ko na po yung documents ko.',
-  ilo: 'Naimbag nga aldaw. Kayat ko koma ti agaplay iti pautang para iti talonko. Ipatulodko itan dagiti dokumentok.',
-  hil: 'Maayong adlaw. Gusto ko unta mag-aplay sang pautang para sa akon uma. Ginapadala ko na ang akon mga dokumento.',
-};
-let applyCases = [], applyLang = '';  // '' = the borrower's usual language
-let applyKey = null;  // retry key of the application being sent (see sendApply)
-function chosenLang() { const c = applyCases.find(x => x.case_id === $('applyWho').value); return applyLang || (c && c.preferred_language) || 'en'; }
-function prefill() {
-  const code = chosenLang();
-  $('applyText').value = APPLY_TEXT[code] || APPLY_TEXT.en;
-  applyKey = null;  // new text: a new application
-  [...$('applyLangs').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === code)));
-  setUi(code);
+// Applying by chat: the borrower starts the Case (diagram: Borrower -> "Applies" -> 1 Plan). The bank
+// greets them in their language; their first message, tapped or typed, is logged as written.
+let applyCases = [], uiPicked = false;
+// Retry key of the application being sent: sending the same text again after an error reuses it,
+// so the bank gets one Case, not two. A different borrower or different text makes a new application.
+let applyKey = null, applyKeyFor = null;
+function sampleCase() { return applyCases.find(x => x.case_id === $('applyWho').value); }
+function drawStart() {
+  const chat = $('startChat'); chat.replaceChildren();
+  const b = bubble(t('bank'), 'bank'); b.appendChild(el('div', t('startHello'))); addListen(b, t('startHello'), ui);
+  chat.appendChild(b);
+  $('applyText').placeholder = $('replyText').placeholder;
 }
-Object.entries(LANG).forEach(([code, name]) => {
-  const b = el('button', name); b.type = 'button'; b.dataset.lang = code;
-  b.onclick = () => { applyLang = code; prefill(); };
-  $('applyLangs').appendChild(b);
-});
 async function loadApply() {
+  drawStart();
   try {
     applyCases = (await getJSON('/v2/cases')).cases;
     const sel = $('applyWho'); sel.replaceChildren();
     applyCases.forEach(c => { const o = el('option', c.applicant + ' (' + c.case_id + ')'); o.value = c.case_id; sel.appendChild(o); });
-    prefill();
+    if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language);  // the borrower's usual language
   } catch (e) { fail('Could not load synthetic borrowers: ' + e.message); }
 }
-// One retry key per application: sending again after an error reuses it, so the bank gets one
-// Case, not two. Changing who, the language or the message (prefill or typing) makes it a new application.
 function newKey() {
   return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
     : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
 }
-$('applyWho').onchange = () => { applyLang = ''; prefill(); };
-$('applyText').oninput = () => { applyKey = null; };
-$('sendApply').onclick = async () => {
-  const text = $('applyText').value.trim();
+$('applyWho').onchange = () => { applyKey = null; if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language); };
+async function startApplication(text) {
   $('err').textContent = '';
   if (!text) { fail(t('needText2')); return; }
-  applyKey = applyKey || newKey();
+  const keyFor = [$('applyWho').value, uiPicked ? ui : '', text].join('\n');
+  if (!applyKey || applyKeyFor !== keyFor) { applyKey = newKey(); applyKeyFor = keyFor; }
   busy(true);
   try {
+    // the language the borrower picked at the top, or (if they didn't) their usual one
     const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_case: $('applyWho').value, language: applyLang || null, application_text: text, channel: 'chat', retry_key: applyKey }) });
+      body: JSON.stringify({ sample_case: $('applyWho').value, language: uiPicked ? ui : null, application_text: text, channel: 'chat', retry_key: applyKey }) });
     applyKey = null;
     history.replaceState(null, '', '/borrower?case=' + encodeURIComponent(j.engine_case_id));
+    $('applyText').value = '';
     show(j); scrollTo({ top: 0 });
   } catch (e) { fail(e.message); }
   finally { busy(false); }
-};
+}
+$('startApply').onclick = () => startApplication(t('startApplyText'));
+$('sendApply').onclick = () => startApplication($('applyText').value.trim());
+$('applyText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('sendApply').click(); } };
 
 async function load() {
   let saved = null; try { saved = localStorage.getItem('ruri.borrowerUi'); } catch (_) {}
-  setUi(saved || 'en');
+  setUi(saved || 'en'); uiPicked = !!saved;
   if (!caseId) { $('empty').hidden = false; loadApply(); return; }
   try {
     const j = await getJSON('/v2/engine/cases/' + encodeURIComponent(caseId));
@@ -381,6 +599,10 @@ async function load() {
 $('visitFiles').onchange = () => {
   const k = $('visitFiles').files.length;
   $('chosen').hidden = !k; $('chosen').replaceChildren(); if (k) $('chosen').append(icon('check'), t('chosen')(k));
+  $('visit').hidden = !k; if (k) $('visit').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+};
+$('sumToggle').onclick = () => {
+  const open = $('sumList').hidden; $('sumList').hidden = !open; $('sumToggle').setAttribute('aria-expanded', String(open));
 };
 async function sendVisit(useSamples) {
   if (!current) return;
@@ -396,7 +618,7 @@ async function sendVisit(useSamples) {
   busy(true);
   try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/documents', { method: 'POST', body: fd })); scrollTo({ top: 0, behavior: 'smooth' }); }
   catch (e) { fail(e.message); }
-  finally { busy(false); $('visitFiles').value = ''; $('chosen').hidden = true; }
+  finally { busy(false); $('visitFiles').value = ''; $('chosen').hidden = true; $('visit').hidden = true; }
 }
 $('simulate').onclick = () => sendVisit(true);
 $('sendVisit').onclick = () => sendVisit(false);
@@ -414,8 +636,19 @@ $('sendReply').onclick = async () => {
   busy(true);
   try {
     show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }));
-    $('replyText').value = '';
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(voiceUsed ? { text, input: 'voice', synthetic_ack: true } : { text }) }));
+    $('replyText').value = ''; voiceUsed = false; $('voiceState').hidden = true;
+  } catch (e) { fail(e.message); }
+  finally { busy(false); }
+};
+$('stopMessages').onclick = async () => {
+  if (!current || !confirm(t('stopConfirm'))) return;
+  $('err').textContent = '';
+  busy(true);
+  try {
+    show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t('stopText') }) }));
   } catch (e) { fail(e.message); }
   finally { busy(false); }
 };

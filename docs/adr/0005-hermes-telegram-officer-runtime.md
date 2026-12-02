@@ -48,8 +48,8 @@ Accepted by Jhonar on the team's behalf on 2026-12-02. The team reviews these in
 | `get_case` | `case_id` | `GET /v2/engine/cases/{case_id}` | Yes |
 | `check_completeness` | `case_id` | The outstanding items in `GET /v2/engine/cases/{case_id}` | Yes (read from the Case view) |
 | `search_policy` | `q`, optional `case_id`, `k` (1-20) | With `case_id`: `POST /v2/engine/cases/{case_id}/policy-search` (logged on the Case). Without: `GET /v2/policy/search` | Yes |
-| `get_customer` | `borrower_id` | New officer-only route over `CoreBanking.borrower()` | No: app change needed |
-| `get_loan_history` | `borrower_id` | New officer-only route over `CoreBanking.financial_history()` (loans) | No: app change needed |
-| `get_deposit_summary` | `borrower_id` | New officer-only route over `CoreBanking.financial_history()` (deposits) | No: app change needed |
+| `get_customer` | `case_id` | `GET /v2/engine/cases/{case_id}/core/customer` | Yes (eval case 23) |
+| `get_loan_history` | `case_id` | `GET /v2/engine/cases/{case_id}/core/loans` | Yes (eval case 23) |
+| `get_deposit_summary` | `case_id` | `GET /v2/engine/cases/{case_id}/core/deposits` | Yes (eval case 23) |
 
-Every call is made as the demo officer account (decision 2), and a not-found answer is passed through as "no record found", never guessed. Exact field names for the three new routes are set in their pull request.
+Every call is made as the demo officer account (decision 2), and a not-found answer is passed through as "no record found", never guessed. The three core-banking tools take a `case_id`, not a free `borrower_id`: they read that Case's own borrower, exact by ID, so each call is logged on that Case's timeline with the signed-in account that asked (`requested_by`), and the bot cannot be used to browse other customers. Each answer has `found`, `data_source`, `citations` (the borrower, loan or deposit IDs) and the records, with account numbers masked; a Case with no borrower record answers `found: false`, `note: "no record found"`.

@@ -80,8 +80,8 @@ sudo loginctl enable-linger ubuntu
 
 Not ready yet. Needs, in order:
 1. A demo officer account for Hermes, made with `officers.py add hermes-demo` against the production
-   database (12+ character password). No app change for access. Then the three new read routes (`get_customer`,
-   `get_loan_history`, `get_deposit_summary`), with tests. App change, reviewed in a PR.
+   database (12+ character password). No app change for access. The three core-banking read routes behind `get_customer`,
+   `get_loan_history` and `get_deposit_summary` exist (`GET /v2/engine/cases/{id}/core/{customer|loans|deposits}`, eval case 23).
 2. The Go MCP server with the six read tools, each logged on the Case timeline.
 3. Register the MCP server in Hermes **(verify the Hermes MCP config)**; demo officer
    account password in `~/.hermes/.env`. The MCP server signs in through `POST /login` and keeps the

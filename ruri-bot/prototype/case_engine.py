@@ -122,6 +122,7 @@ MESSAGE_REVIEWED_KEYS = {"message_id", "officer", "verdict"}
 REVIEW_VERDICTS = ("right", "wrong")
 SEND_FAILED = "send_failed"
 OFFICER_SEARCH_KEYS = {"officer", "query", "corpus_sha256", "hits"}
+CORE_LOOKUPS = ("customer", "loans", "deposits")  # officer reads of a Case's own borrower (ADR 0005)
 BORROWER_KINDS = ("documents_submitted", "borrower_reply", "application_received")  # the only kinds actor "borrower" may write
 BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
 REPLY_INPUTS = ("text", "voice")  # typed, or spoken and checked by the borrower before sending (ADR 0006)
@@ -472,6 +473,20 @@ class _BatchingStore:
         return case_store.verify_chain(self.store, case_id)  # always the store itself, never a reused read
 
 
+def mask_account_id(account_id: str) -> str:
+    """Hard rule 9 for core-banking account IDs, which are too short for masking.mask_numbers():
+    every digit but the last 4 becomes X ("SA-10001" -> "SA-X0001")."""
+    total = sum(c.isdigit() for c in account_id)
+    out, seen = [], 0
+    for c in account_id:
+        if c.isdigit():
+            seen += 1
+            out.append(c if seen > total - 4 else "X")
+        else:
+            out.append(c)
+    return "".join(out)
+
+
 def _operation_method(fn):
     """A public engine operation: runs under the engine lock, and its Case timeline appends are
     written in one store write when it ends, also when it fails (CaseEngine._operation)."""
@@ -747,6 +762,53 @@ class CaseEngine:
                      {"officer": officer, "query": res.query, "corpus_sha256": res.corpus_sha256,
                       "hits": [{"passage_id": h.passage_id, "score": h.score} for h in res.hits]})
         return res
+
+    @_operation_method
+    def officer_core_lookup(self, case_id: str, officer: str, what: str) -> dict:
+        """An officer (or the MCP server acting for one, ADR 0005) reading the core-banking record of
+        a Case's own borrower: "customer", "loans" or "deposits". Exact by the Case's borrower ID,
+        never a search (Hard rule 11). Logged on the Case timeline with who asked (Hard rule 8).
+        A Case with no borrower record answers "no record found" (Hard rule 6). Account numbers are
+        masked (Hard rule 9). Reads only: nothing else on the Case changes."""
+        if what not in CORE_LOOKUPS:
+            raise ValueError(f"what must be one of {CORE_LOOKUPS}")
+        officer = (officer or "").strip()
+        if not officer or len(officer) > 80:
+            raise ValueError("officer name required (max 80 characters)")
+        st = self.get(case_id)
+        visit = st.visits[-1].visit if st.visits else 1
+        bank = lookup.core_banking()
+        bid = st.borrower_id
+        if not bid:
+            self._append(case_id, visit, "lookup", "lookup", f"lookup.officer_{what}", [],
+                         {"query": {"borrower_id": None}, "found": False, "data_source": bank.source,
+                          "requested_by": officer, "note": "no record found"})
+            return {"case_id": case_id, "what": what, "found": False, "note": "no record found",
+                    "data_source": bank.source, "citations": []}
+        tl = Timeline(case_id)
+        if what == "customer":
+            res = bank.borrower(bid, tl)
+            rec = res.record.model_dump(mode="json") if res.record else None
+            if rec:
+                rec["deposit_account_id"] = mask_account_id(rec["deposit_account_id"])
+            out = {"record": rec, "citations": list(res.citations)}
+        else:
+            res = bank.financial_history(bid, timeline=tl)
+            if what == "loans":
+                out = {"loans": [l.model_dump(mode="json") for l in res.loans],
+                       "citations": [l.loan_id for l in res.loans]}
+            else:
+                out = {"deposits": [{**d.model_dump(mode="json"), "account_id": mask_account_id(d.account_id)}
+                                    for d in res.deposits],
+                       "citations": [d.deposit_id for d in res.deposits]}
+        if not res.found:
+            out = {"citations": []}
+        self._append(case_id, visit, "lookup", "lookup", f"lookup.officer_{what}", out["citations"],
+                     {"query": {"borrower_id": bid}, "found": res.found, "data_source": res.source,
+                      "requested_by": officer, "logged_at": tl.events[-1].at if tl.events else None})
+        return {"case_id": case_id, "what": what, "found": res.found,
+                **({} if res.found else {"note": "no record found"}),
+                "data_source": res.source, **out}
 
     # ----- running a visit: Plan -> Act -> Check -----
     def _run_visit(self, case_id: str, visit: int, intake: process.CaseIntake, as_of: date, reader: str,

@@ -102,7 +102,9 @@ EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "ch
                # supervised autonomy (ADR 0004, proposed): a borrower follow-up's way out of the app
                "message_queued", "message_sent", "message_held", "message_cancelled", "message_reviewed",
                # ADR 0006 (proposed): an officer asked for a translation of a borrower's reply
-               "reply_translated")
+               "reply_translated",
+               # ADR 0007 (proposed): the app told the officers on Telegram that a borrower applied
+               "officer_notified")
 MODEL_CALL_KEYS = {"call", "model", *model_usage.TOKEN_FIELDS, "cost_usd"}  # tokens and estimated cost only
 REFUSAL_KEYS = {"call", "reason", "calls_needed", "detail"}  # which call, why, how many: no names or files
 PLANNER_KINDS = ("plan", "plan_outcome")                    # written only by actor "planner", and it writes nothing else
@@ -122,6 +124,7 @@ MESSAGE_REVIEWED_KEYS = {"message_id", "officer", "verdict"}
 REVIEW_VERDICTS = ("right", "wrong")
 SEND_FAILED = "send_failed"
 OFFICER_SEARCH_KEYS = {"officer", "query", "corpus_sha256", "hits"}
+OFFICER_NOTIFIED_KEYS = {"notice", "channel", "recipients", "delivered", "error", "text"}  # never a token or chat ID
 CORE_LOOKUPS = ("customer", "loans", "deposits")  # officer reads of a Case's own borrower (ADR 0005)
 BORROWER_KINDS = ("documents_submitted", "borrower_reply", "application_received")  # the only kinds actor "borrower" may write
 BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
@@ -562,6 +565,12 @@ class CaseEngine:
                 raise DecisionGuardError(f"application_received payload must be {sorted(APPLICATION_KEYS)}, "
                                          f"text 1-{replies.MAX_REPLY} chars, channel chat or sms")
             return
+        if kind == "officer_notified":
+            # A fixed notice the app's code sent (ADR 0007): shape checked here; its text then gets the
+            # decision-wording scan below, like any agent output.
+            if set(payload) != OFFICER_NOTIFIED_KEYS or actor != "system" or payload["channel"] != "telegram"                     or masking.has_unmasked_number(str(payload["text"])):
+                raise DecisionGuardError(f"officer_notified payload must be {sorted(OFFICER_NOTIFIED_KEYS)}, "
+                                         "by system, on telegram, masked")
         if kind == "reply_translated":
             # A translation of the borrower's own words for an officer: checked for shape, not wording
             # (it may repeat what the borrower said), and never read for facts (ADR 0006).
@@ -762,6 +771,29 @@ class CaseEngine:
                      {"officer": officer, "query": res.query, "corpus_sha256": res.corpus_sha256,
                       "hits": [{"passage_id": h.passage_id, "score": h.score} for h in res.hits]})
         return res
+
+    @_operation_method
+    def notify_new_application(self, case_id: str, notifier) -> Optional[dict]:
+        """ADR 0007: tell the officers on Telegram that a borrower applied. Once per Case: a retry, or a
+        Case an officer opened, sends nothing. The text is built by code from the Case (never the
+        borrower's own words); the attempt is logged with its result, never the token or chat IDs.
+        Never raises because of Telegram: the application already stands."""
+        import notify
+        evs = self.events(case_id)
+        if not evs or evs[0].payload.get("opened_via") != "borrower_chat":
+            return None
+        if any(e.kind == "officer_notified" for e in evs):
+            return None
+        st = self.get(case_id)
+        items, _ = self.outstanding(st)
+        text = notify.new_application_text(case_id, st.applicant, evs[0].payload.get("product") or "",
+                                           st.status, [it.key for it in items], notifier.public_url)
+        sent = notifier.send(text)
+        payload = {"notice": "new_application", "channel": "telegram", "recipients": sent.recipients,
+                   "delivered": sent.delivered, "error": sent.error, "text": text}
+        visit = st.visits[-1].visit if st.visits else 1
+        self._append(case_id, visit, "system", "officer_notified", "notify.telegram", [], payload)
+        return payload
 
     @_operation_method
     def officer_core_lookup(self, case_id: str, officer: str, what: str) -> dict:

@@ -890,9 +890,26 @@ def engine_open(request: Request, body: OpenCaseRequest):
                           reader=v2_reader(), message_mode=msg_mode,
                           application_text=body.application_text, channel=body.channel,
                           retry_key=body.retry_key)
+    if body.application_text:
+        st = _notify_officers(eng, st)
     resp = _engine_view(st)
     resp.status_code = 201
     return resp
+
+
+def _notify_officers(eng, st):
+    """ADR 0007 (proposed): a facts-only Telegram notice to the officers when a borrower applies. Off
+    unless configured; once per Case; it never fails the application, which already stands."""
+    import notify
+    notifier = notify.Notifier.from_env()
+    if notifier is None:
+        return st
+    try:
+        if eng.notify_new_application(st.case_id, notifier) is not None:
+            return eng.get(st.case_id)
+    except Exception as e:  # logged by kind only; the Case and its timeline are unaffected
+        log.warning("officer notice not recorded for %s: %s", st.case_id, type(e).__name__)
+    return st
 
 
 # ---------- supervised autonomy (ADR 0004, proposed): borrower follow-ups leaving the app ----------

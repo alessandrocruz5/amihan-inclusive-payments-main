@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import os
 import json
 import re
 import sys
@@ -122,6 +123,10 @@ class LookupResult(_Strict):
     citations: tuple[str, ...] = ()
 
 
+class CoreBankingUnavailable(RuntimeError):
+    """The core-banking records in Postgres are missing or not seeded: nothing is looked up or guessed."""
+
+
 class BorrowerLookup(LookupResult):
     record: Optional[BorrowerRecord] = None
 
@@ -198,6 +203,29 @@ class CoreBanking:
         self._applications = self._index(raw["applications"], ApplicationRecord, "application_id")
         self._deposits = self._index(raw["deposits"], DepositRecord, "deposit_id")
         self._loans = self._index(raw["loans"], LoanRecord, "loan_id")
+
+    @classmethod
+    def from_postgres(cls, url: str) -> "CoreBanking":
+        """The same records, read from the seeded core-banking tables (migration 0004, seeded by
+        core_seed.py). Refuses (CoreBankingUnavailable) rather than fall back when they are not there."""
+        import psycopg
+        bank = cls.__new__(cls)
+        try:
+            with psycopg.connect(url, connect_timeout=10) as c:
+                meta = dict(c.execute("SELECT key, value FROM core_meta").fetchall())
+                if "as_of" not in meta:
+                    raise CoreBankingUnavailable("core-banking tables are not seeded: run core_seed.py on DATABASE_URL")
+                rows = {t: [r[0] for r in c.execute(f"SELECT body FROM {t}")]
+                        for t in ("core_borrowers", "core_applications", "core_deposits", "core_loans")}
+        except psycopg.errors.UndefinedTable as e:
+            raise CoreBankingUnavailable("core-banking tables are missing: run pg_store.py migrate") from e
+        bank.source = "core_banking (postgres)"
+        bank.as_of = date.fromisoformat(meta["as_of"])
+        bank._borrowers = cls._index(rows["core_borrowers"], BorrowerRecord, "borrower_id")
+        bank._applications = cls._index(rows["core_applications"], ApplicationRecord, "application_id")
+        bank._deposits = cls._index(rows["core_deposits"], DepositRecord, "deposit_id")
+        bank._loans = cls._index(rows["core_loans"], LoanRecord, "loan_id")
+        return bank
 
     @staticmethod
     def _index(rows, model, key):
@@ -357,9 +385,11 @@ _policy: Optional[Policy] = None
 
 
 def core_banking() -> CoreBanking:
+    """The core-banking records for this process: Postgres when DATABASE_URL is set, else the file."""
     global _bank
     if _bank is None:
-        _bank = CoreBanking()
+        url = os.environ.get("DATABASE_URL")
+        _bank = CoreBanking.from_postgres(url) if url else CoreBanking()
     return _bank
 
 

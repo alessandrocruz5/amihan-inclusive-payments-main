@@ -321,10 +321,12 @@ const APPLY_TEXT = {
   hil: 'Maayong adlaw. Gusto ko unta mag-aplay sang pautang para sa akon uma. Ginapadala ko na ang akon mga dokumento.',
 };
 let applyCases = [], applyLang = '';  // '' = the borrower's usual language
+let applyKey = null;  // retry key of the application being sent (see sendApply)
 function chosenLang() { const c = applyCases.find(x => x.case_id === $('applyWho').value); return applyLang || (c && c.preferred_language) || 'en'; }
 function prefill() {
   const code = chosenLang();
   $('applyText').value = APPLY_TEXT[code] || APPLY_TEXT.en;
+  applyKey = null;  // new text: a new application
   [...$('applyLangs').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === code)));
   setUi(code);
 }
@@ -341,15 +343,24 @@ async function loadApply() {
     prefill();
   } catch (e) { fail('Could not load synthetic borrowers: ' + e.message); }
 }
+// One retry key per application: sending again after an error reuses it, so the bank gets one
+// Case, not two. Changing who, the language or the message (prefill or typing) makes it a new application.
+function newKey() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
 $('applyWho').onchange = () => { applyLang = ''; prefill(); };
+$('applyText').oninput = () => { applyKey = null; };
 $('sendApply').onclick = async () => {
   const text = $('applyText').value.trim();
   $('err').textContent = '';
   if (!text) { fail(t('needText2')); return; }
+  applyKey = applyKey || newKey();
   busy(true);
   try {
     const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_case: $('applyWho').value, language: applyLang || null, application_text: text, channel: 'chat' }) });
+      body: JSON.stringify({ sample_case: $('applyWho').value, language: applyLang || null, application_text: text, channel: 'chat', retry_key: applyKey }) });
+    applyKey = null;
     history.replaceState(null, '', '/borrower?case=' + encodeURIComponent(j.engine_case_id));
     show(j); scrollTo({ top: 0 });
   } catch (e) { fail(e.message); }

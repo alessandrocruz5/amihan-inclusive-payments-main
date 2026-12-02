@@ -106,6 +106,7 @@ OFFICER_SEARCH_KEYS = {"officer", "query", "corpus_sha256", "hits"}
 BORROWER_KINDS = ("documents_submitted", "borrower_reply", "application_received")  # the only kinds actor "borrower" may write
 BORROWER_REPLY_KEYS = {"reply_id", "text", "channel"}
 APPLICATION_KEYS = {"text", "channel", "language"}  # the borrower's own application message, as written
+RETRY_KEY_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")  # one per submission, made by the client (e.g. a UUID)
 OPENED_VIA = ("officer_screen", "borrower_chat")
 REPLY_ANSWER_SOURCE = "replies.answer"
 OFFICER_DECISIONS = ("approved", "declined", "more_info_requested")
@@ -776,10 +777,17 @@ class CaseEngine:
     @_operation_method
     def open_case(self, sample_case: str, language: Optional[str] = None, reader: str = "offline",
                   message_mode: str = "offline", actor: str = "borrower",
-                  application_text: Optional[str] = None, channel: str = "chat") -> CaseState:
+                  application_text: Optional[str] = None, channel: str = "chat",
+                  retry_key: Optional[str] = None) -> CaseState:
         """Open a Case. With `application_text` the borrower started it by applying in chat: their
         words are logged as written ("application_received", actor borrower) right after
-        case_opened, and the agent loop then runs on the first visit as usual."""
+        case_opened, and the agent loop then runs on the first visit as usual.
+
+        `retry_key` (one per submission, made by the client) makes a retry safe: the Case ID is
+        derived from it, so a retry of the same submission gets the existing Case back with nothing
+        written, and the store refuses a second Case even when two requests race. The same key
+        with a different application raises CaseConflictError. Without a key every call opens a
+        new Case, as the demo and the officer screen expect."""
         intake = process.load_case(sample_case)  # KeyError for unknown cases
         if language is not None and language not in solution.LANG_NAMES:
             raise ValueError(f"unsupported language {language!r}")
@@ -787,32 +795,55 @@ class CaseEngine:
             application_text = masking.mask_numbers(application_text.strip())  # Hard rule 9
             if not 0 < len(application_text) <= replies.MAX_REPLY:
                 raise ValueError(f"the application message must be 1-{replies.MAX_REPLY} characters")
+        application = None if application_text is None else \
+            {"text": application_text, "channel": channel, "language": language or intake.preferred_language}
+        if retry_key is not None:
+            if not RETRY_KEY_RE.fullmatch(retry_key):
+                raise ValueError("the retry key must be 8-64 letters, digits, '-' or '_'")
+            case_id = f"{sample_case}-r{hashlib.sha256(retry_key.encode()).hexdigest()[:12]}"
+            if self._db.exists(case_id):
+                return self._retried(case_id, application)
+        else:
+            case_id = f"{sample_case}-{uuid.uuid4().hex[:8]}"
         opened_via = "borrower_chat" if application_text is not None else "officer_screen"
         as_of = date.fromisoformat(json.loads((SAMPLES_20 / "cases.json").read_text())["as_of"])
-        case_id = f"{sample_case}-{uuid.uuid4().hex[:8]}"
         self.purge_expired()  # opportunistic retention: before the new Case exists, so it is never a candidate
         versions = {"policy_sha": lookup.policy().sha256[:12], "prompt_sha": process.PROMPT_SHA}
+        with self._lock:
+            try:
+                self._db.create(case_id, {"sample_case": sample_case, "applicant": intake.applicant,
+                                          "borrower_id": intake.borrower_id, "application_id": intake.application_id,
+                                          "language": language, "reader": reader, "message_mode": message_mode,
+                                          **versions})
+            except case_store.CaseExistsError:
+                if retry_key is None:
+                    raise
+                return self._retried(case_id, application)  # another request with this key got there first
         with self._lock, self._metered(case_id, 1):
-            self._db.create(case_id, {"sample_case": sample_case, "applicant": intake.applicant,
-                                        "borrower_id": intake.borrower_id, "application_id": intake.application_id,
-                                        "language": language, "reader": reader, "message_mode": message_mode,
-                                        **versions})
             self._append(case_id, 1, "system", "case_opened", "case_engine.open_case", [f"{intake.ref}.applicant"],
                          {"sample_case": sample_case, "applicant": intake.applicant, "borrower_id": intake.borrower_id,
                           "application_id": intake.application_id, "product": intake.product,
                           "preferred_language": intake.preferred_language, "language": language,
                           "reader": reader, "message_mode": message_mode, "as_of": as_of.isoformat(),
                           "intake_ref": intake.ref, "opened_via": opened_via, **versions})
-            if application_text is not None:
+            if application is not None:
                 self._append(case_id, 1, "borrower", "application_received", f"borrower.{channel}",
-                             [f"{intake.ref}.application_id"],
-                             {"text": application_text, "channel": channel,
-                              "language": language or intake.preferred_language})
+                             [f"{intake.ref}.application_id"], dict(application))
             self._append(case_id, 1, actor, "documents_submitted", f"{actor}.upload",
                          [Path(f).name for f in intake.files],
                          {"files": self._describe(intake.files), "superseded": []})
             self._run_visit(case_id, 1, intake, as_of, reader, message_mode, language, "open", trigger="case_opened")
         return self.get(case_id)
+
+    def _retried(self, case_id: str, application: Optional[dict]) -> CaseState:
+        """A retry of a submission that already opened `case_id`: the same application gets that
+        Case back and nothing is written; a different one under the same key is refused."""
+        st = self.get(case_id)
+        prev = None if st.application is None else {k: st.application[k] for k in APPLICATION_KEYS}
+        if prev != application:
+            raise CaseConflictError(f"this retry key was already used for a different application (case {case_id}); "
+                                    "send a new key for a new application")
+        return st
 
     def _describe(self, paths) -> list[dict]:
         return [{"name": Path(p).name, "path": str(p), "sha256": hashlib.sha256(Path(p).read_bytes()).hexdigest()}

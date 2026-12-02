@@ -157,7 +157,7 @@ def test_daily_cap_bounds_every_live_call(client, calls, counter, monkeypatch):
     cid = _open(client, "C12")
     for blob in FRESH[:4]:
         _upload(client, cid, [blob])
-    client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance tomorrow"})
+    client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance tomorrow", "synthetic_ack": True})
     assert calls["total"]() == 3
     r = _upload(client, cid, [FRESH[5]])
     assert r.status_code == 429 and "24 hours" in r.json()["detail"]
@@ -176,7 +176,7 @@ def test_a_reply_reading_over_the_cap_uses_keywords_and_makes_no_call(client, ca
     live(monkeypatch, hourly=1)
     cid = _open(client, "C12")  # its borrower message uses the one call
     assert calls["rewrite"] == 1
-    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance"})
+    r = client.post(f"/v2/engine/cases/{cid}/replies", json={"text": "I will bring my barangay clearance", "synthetic_ack": True})
     assert r.status_code == 200, r.text
     reading = r.json()["replies"][-1]["reading"]
     assert reading["interpreter"] == "keywords" and "cap" in reading["note"].lower()

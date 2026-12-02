@@ -76,3 +76,12 @@ def test_starting_with_the_tap_logs_the_borrowers_words_as_written(client, monke
     r = client.post("/v2/engine/cases", json={"sample_case": "C07", "application_text": words, "channel": "chat"})
     assert r.status_code == 201 and r.json()["application"]["text"] == words
     monkeypatch.delattr(app._engine, "inst", raising=False)
+
+
+def test_the_presenter_can_check_what_this_phone_supports_without_recording(client):
+    page = _page(client)
+    box = page[page.index('<details class="presenter"'):]
+    assert 'id="phoneCheckBtn"' in box and "Nothing is recorded and nothing is sent." in box
+    check = page[page.index("$('phoneCheckBtn').onclick"):page.index("// a follow-up that left the app")]
+    assert "SR.available" in check and "localService" in check
+    assert ".start(" not in check and "getUserMedia" not in check   # it reads capabilities, never listens

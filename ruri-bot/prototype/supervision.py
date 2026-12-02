@@ -21,8 +21,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+import logging
+
 import autonomy
 from lookup import PH_TZ
+
+log = logging.getLogger("supervision")
 
 ALL = "all"
 _SCOPE = re.compile(r"^(all|[A-Za-z0-9-]{3,64})$")
@@ -58,7 +62,12 @@ class _Base:
         if os.environ.get("AUTONOMY_DISABLED", "").strip().lower() in ("1", "true", "yes", "on"):
             return "manual"
         case_mode = all_mode = None
-        for e in self.entries():
+        try:
+            entries = self.entries()
+        except Exception as e:  # e.g. migration 0004 not run: fail safe, an officer sends each message
+            log.warning("autonomy settings unreadable (%s); using manual", type(e).__name__)
+            return "manual"
+        for e in entries:
             if e["scope"] == ALL:
                 all_mode = e["mode"]
             elif case_id and e["scope"] == case_id:

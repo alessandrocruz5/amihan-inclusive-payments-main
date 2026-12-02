@@ -26,12 +26,15 @@ The `hermes tools disable --platform …` command in CONNECT.md is not in the He
 documented setting instead. In `~/.hermes/config.yaml`:
 ```yaml
 agent:
-  disabled_toolsets: [terminal, file, code_execution, browser, web, search, memory, skills, delegation, cronjob]
+  disabled_toolsets: [terminal, file, code_execution, browser, web, search, memory, skills, delegation, cronjob, todo, vision]
 ```
 This is for every platform, which is right here: Telegram is Hermes's only platform. It also turns
 off memory and the agent's own skill editing (`memory` and `skills` toolsets). The same can be done
-interactively with `hermes tools`. Check with `hermes tools --summary`: none of those toolsets may be
-listed as enabled.
+interactively with `hermes tools`. Check with `hermes tools --summary`: once the MCP server is
+connected (Phase B), Telegram must list only **Clarifying Questions** and **ruribot** (2/26).
+`vision` is off so photos sent in Telegram are never read or sent to the model (documents go through
+the app); `todo` is off so the only tools are RuriBot's. Clarifying Questions only lets it ask the
+officer a follow-up question.
 
 ### A3. Keep the API server off
 In `~/.hermes/.env`, make sure there is **no** `API_SERVER_ENABLED`, `API_SERVER_KEY` or

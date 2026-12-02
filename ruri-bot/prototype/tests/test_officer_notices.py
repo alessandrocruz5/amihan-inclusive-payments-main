@@ -1,4 +1,4 @@
-"""Eval case 27: officers get a facts-only Telegram notice when a borrower applies (ADR 0007, proposed;
+"""Eval case 27: officers get a facts-only Telegram notice when a borrower applies (ADR 0007;
 CLAUDE.md Hard rules 2, 5, 8, 9).
 
 One notice per new borrower application, sent by code (no model), to the configured officer chats

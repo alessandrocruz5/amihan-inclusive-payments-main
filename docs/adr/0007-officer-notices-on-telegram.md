@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-02
 ---
 # The app tells officers on Telegram when a borrower applies, with a fixed facts-only notice; no model sends it
@@ -41,3 +41,7 @@ when a borrower starts an application, sent by the app's own code, not by Hermes
   `TELEGRAM_NOTIFY_CHAT_IDS`, `RURIBOT_PUBLIC_URL`. Previews stay without them, so they never notify.
 - Outbound traffic from the app now includes `api.telegram.org`.
 - Eval case 27 (`tests/test_officer_notices.py`).
+
+## Acceptance
+
+Accepted by Jhonar on 2026-12-02 for the demo, on the team's behalf, when deploying to production. The team reviews it in the pull request that adds it.

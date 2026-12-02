@@ -103,7 +103,7 @@ EVENT_KINDS = ("case_opened", "documents_submitted", "lookup", "extraction", "ch
                "message_queued", "message_sent", "message_held", "message_cancelled", "message_reviewed",
                # ADR 0006 (proposed): an officer asked for a translation of a borrower's reply
                "reply_translated",
-               # ADR 0007 (proposed): the app told the officers on Telegram that a borrower applied
+               # ADR 0007: the app told the officers on Telegram that a borrower applied
                "officer_notified")
 MODEL_CALL_KEYS = {"call", "model", *model_usage.TOKEN_FIELDS, "cost_usd"}  # tokens and estimated cost only
 REFUSAL_KEYS = {"call", "reason", "calls_needed", "detail"}  # which call, why, how many: no names or files

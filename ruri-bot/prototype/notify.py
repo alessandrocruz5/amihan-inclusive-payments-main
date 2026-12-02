@@ -1,4 +1,4 @@
-"""Officer notices on Telegram (ADR 0007, proposed). Synthetic data only.
+"""Officer notices on Telegram (ADR 0007). Synthetic data only.
 
 When a borrower starts an application, the app's own code sends the officers a short, fixed,
 facts-only notice through the Telegram Bot API. No model writes or sends it. Off unless both

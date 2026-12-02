@@ -898,7 +898,7 @@ def engine_open(request: Request, body: OpenCaseRequest):
 
 
 def _notify_officers(eng, st):
-    """ADR 0007 (proposed): a facts-only Telegram notice to the officers when a borrower applies. Off
+    """ADR 0007: a facts-only Telegram notice to the officers when a borrower applies. Off
     unless configured; once per Case; it never fails the application, which already stands."""
     import notify
     notifier = notify.Notifier.from_env()

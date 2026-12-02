@@ -256,7 +256,7 @@ print(f"  {'case':<5}{'lang':<9}{'asked':>5}  {'replaced':<34}{'before':<12}{'af
 for r in loop:
     print(f"  {r[0]:<5}{r[1]:<9}{r[2]:>5}  {r[3]:<34}{r[4]:<12}{r[5]:<18}{r[6]}")
 complete = sum(1 for r in loop if not [k for k, v in failures.items() if k == r[0]])
-print(f"\nmessages sent: {sum(1 for r in rows if r[3])}/20 cases; follow-ups resolved in one visit: {complete}/{len(FOLLOW)}")
+print(f"\nmessages sent: {sum(1 for r in rows if r[3])}/{len(CASES)} cases; follow-ups resolved in one visit: {complete}/{len(FOLLOW)}")
 print(f"statements: {sum(r[5] for r in rows)}, all cited; citations checked: {sum(r[6] for r in rows)}")
 if failures:
     print("\nFAIL:")

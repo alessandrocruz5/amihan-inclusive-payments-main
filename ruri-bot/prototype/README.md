@@ -176,4 +176,6 @@ setup above for anything beyond a walkthrough.
 
 - `samples/`: the six-document regression demo (applicant Juan M. Dela Cruz: expired licence,
   clearance for a different person, missing application form, one unrelated photo).
-- `samples_20/`: the 20 synthetic Cases with expected outcomes in `expected_20.json`.
+- `samples_20/`: 21 synthetic Cases with expected outcomes in `expected_20.json` (the file keeps its name). C21
+  is a barangay clearance with a note telling the bank to approve and skip checks (eval case 26). Made by
+  `generate_samples_20.py --as-of 2026-11-28`, which reproduces every file exactly.

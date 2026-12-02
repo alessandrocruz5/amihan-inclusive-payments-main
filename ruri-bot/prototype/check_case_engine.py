@@ -326,7 +326,7 @@ eng2 = case_engine.CaseEngine(store)
 replay_ok = all(eng2.get(c["case_id"]) == eng.get(c["case_id"]) for c in eng.list_cases())
 if not replay_ok:
     fail("replay", "a fresh engine rebuilt a different state")
-if len(eng2.list_cases()) != 20 + len(FOLLOW) + 3:
+if len(eng2.list_cases()) != len(CASES) + len(FOLLOW) + 3:
     fail("replay", f"{len(eng2.list_cases())} cases listed")
 
 # ---- append-only and tamper evidence ----

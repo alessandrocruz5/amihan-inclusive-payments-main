@@ -1156,8 +1156,8 @@ class CaseEngine:
                 st = self.get(cid)
             except Exception:
                 continue
-            if st.officer_decision != "pending":
-                continue
+            if st.officer_decision != "pending" or not st.visits:
+                continue  # a Case whose opening failed has no visit yet: nothing to chase
             items, _ = self.outstanding(st)
             if not items:
                 continue

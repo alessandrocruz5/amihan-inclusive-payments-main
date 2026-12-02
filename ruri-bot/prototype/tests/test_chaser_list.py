@@ -117,3 +117,13 @@ def test_anonymous_visitors_are_refused_and_officers_see_the_list(officer, clien
     assert ok.status_code == 200
     body = ok.json()
     assert body["silent_days"] == 3 and isinstance(body["cases"], list)
+
+
+def test_a_case_whose_opening_failed_is_skipped_not_a_500(eng):
+    """A Case whose opening failed part way has its opening event but no visit yet. The list must
+    skip it and keep answering, not crash the officer screen (eval case 18)."""
+    st, _ = _case_with_open_items(eng)
+    no_visits = st.model_copy(update={"visits": ()})
+    eng.get = lambda cid: no_visits if cid == st.case_id else type(eng).get(eng, cid)
+    rows = eng.chaser_list(_last_borrower_time(eng, st.case_id) + timedelta(days=5), silent_days=0)
+    assert st.case_id not in {r["case_id"] for r in rows}

@@ -18,7 +18,7 @@ Never paste them in chat, git, or screenshots.
 ### A1. Check the box
 1. SSH in. Confirm Hermes runs: `hermes --version` **(verify)**.
 2. AWS security group, **inbound**: SSH (22) from your own IP only. No other inbound port. Port 8642 must stay closed.
-3. AWS security group, **outbound**: limit to HTTPS (443). Security groups filter by IP, not name, so they cannot limit traffic to Telegram, OpenCode and Vercel alone; note this as an open item.
+3. AWS security group, **outbound**: limit to HTTPS (443). Security groups filter by IP, not name, so they cannot limit traffic to Telegram, Solar Mini 4's API provider and Vercel alone; note this as an open item.
 
 ### A2. Turn off Hermes's own powers
 ```
@@ -42,9 +42,9 @@ In `~/.hermes/.env`, make sure there is **no** `API_SERVER_ENABLED`, `API_SERVER
    **Never leave `TELEGRAM_ALLOWED_USERS` empty.** Adding a person needs team sign-off (CLAUDE.md).
 4. `chmod 600 ~/.hermes/.env`.
 
-### A5. Model provider: OpenCode
-Set Hermes to use OpenCode, with its key in `~/.hermes/.env` **(verify the setting names)**.
-Remove any Solar Mini or other provider setting.
+### A5. Model: Solar Mini 4
+Set Hermes to use Solar Mini 4, with its API key in `~/.hermes/.env` **(verify the setting names and
+the provider's host)**. Remove any other model or provider setting, so answers go to one provider only.
 
 ### A6. Scope rules in `~/.hermes/SOUL.md`
 Put **rules only** in this file, never borrower or policy data. Facts come only from the MCP tools.

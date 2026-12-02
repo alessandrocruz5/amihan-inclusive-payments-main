@@ -1,6 +1,6 @@
 # CLAUDE.md — RuriBot: Loan File Assembly Agent (Idea A)
 
-**Team notes version 3.2 · 2 Dec 2026** (by Aed; 3.2 edits by Jhonar). If a teammate asks which version you have, answer with this line.
+**Team notes version 3.3 · 2 Dec 2026** (by Aed; 3.2 and 3.3 edits by Jhonar). If a teammate asks which version you have, answer with this line.
 
 ---
 
@@ -12,7 +12,7 @@ The borrower applies by chat in their own language. The agent loops (Plan, Act, 
 | Where | What |
 |---|---|
 | `ruri-bot/prototype/` | The working app: agent loop, case engine, officer and borrower screens (FastAPI) |
-| Hermes connection guide (`docs/hermes-telegram/connection-guide.md` in the my-mvp repo) | The planned demo runtime: Hermes on Telegram, our MCP server (not built yet) |
+| `docs/adr/0005-hermes-telegram-officer-runtime.md` (proposed) and `docs/adr/0005-decisions-needed.md` | The planned demo runtime: Hermes on Telegram, our MCP server (not built yet), and the decisions still open |
 | `docs/plans/2026-11-26-mvp-hardening/` | Reference architecture and 6-day build plan |
 | `.scratch/pilot-demo/` | Current spec and tickets |
 | `evals.md`, `SUMMARY.md` | Check scripts and current status |
@@ -72,7 +72,7 @@ Preserve existing RuriBot demo functionality while organizing new code cleanly i
 - **Access (ADR 0003)** *(updated in 3.2)*: Loan officers sign in with their own accounts (`gate.py`, `officers.py`; passwords stored as salted scrypt hashes). Officer screens and officer-only routes (queue, Case list, metrics, policy search, officer view, decision, timeline) require a signed session cookie (`SESSION_SECRET`, one working day). The simulated Borrower view and the borrower's own routes are open; usage caps and the synthetic-data notice are the only guard there, so revisit before any real borrower uses the app. `DEMO_PASSWORD` (ADR 0002) no longer gates anything.
 
 ### Demo runtime: Hermes (planned, not built)
-Full design and setup: the Hermes connection guide (`docs/hermes-telegram/connection-guide.md`, revision 3). In short:
+*(Updated in 3.3.)* Design: ADR 0005 (`docs/adr/0005-hermes-telegram-officer-runtime.md`, proposed); open decisions: `docs/adr/0005-decisions-needed.md`. The connection guide in the separate my-mvp project is not this project's setup guide. In short:
 
 - **Hermes Agent** (Docker, one EC2 box) runs the loop. Its gateway talks to field and loan officers on Telegram and to borrowers by SMS via Twilio (Messenger later). This conflicts with ADR 0001 (deterministic loop) and the pilot spec (no real borrower channel; no model-chosen tool calls), so it needs a new ADR before it is built. Draft: `docs/adr/0005-hermes-telegram-officer-runtime.md` (proposed, not yet accepted). Allowlisted users only. Memory off. Skill and `SOUL.md` edits need sign-off. Outbound traffic only to OpenCode, Telegram and Twilio.
 - **Our MCP server (Go)** is the agent's only door to data. It holds no business logic; it wraps the app and logs every call in the case engine.

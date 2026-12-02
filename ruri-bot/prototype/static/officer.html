@@ -189,7 +189,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
           <tbody id="queue"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
         <p class="note">Statuses come from the synthetic sidecars (no API calls). Click a row to open a new case for it.</p>
       </section>
-      <section class="sheet" aria-labelledby="hChasers">
+      <section class="sheet" aria-labelledby="hChasers" style="grid-column:1 / -1">
         <h2 id="hChasers">Chaser list: silent borrowers</h2>
         <p class="note">Open cases with items still outstanding and no decision yet, whose borrower has been silent for the chosen number of days. Facts only. At the default threshold, this is the list the scheduled reminder run works from; in manual mode each reminder waits here for you to send.</p>
         <label class="note" for="silentDays">Silent for at least</label>

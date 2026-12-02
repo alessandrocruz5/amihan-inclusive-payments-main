@@ -305,3 +305,15 @@ def test_every_message_event_cites_the_policy_clauses_behind_the_message(eng):
         assert msgs
         for e in msgs:
             assert e.citations and all(solution.CLAUSE_RE.fullmatch(x) for x in e.citations), (e.kind, e.citations)
+
+
+def test_a21_unreadable_settings_hold_everything_instead_of_breaking_the_case(eng):
+    # Found on the fork's Vercel deploy: its database had not run migration 0004, the settings table was
+    # missing, and every new case failed. A settings failure must fall back to manual, never to an error.
+    class Broken(supervision.MemorySettings):
+        def entries(self):
+            raise RuntimeError('relation "autonomy_settings" does not exist')
+    eng.settings = Broken()
+    st = eng.open_case("C07")
+    assert st.outbox[0]["status"] == "held" and "manual_mode" in st.outbox[0]["reasons"]
+    assert eng.sender.deliveries == []

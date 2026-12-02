@@ -414,7 +414,8 @@ function smallBtn(label, onclick, cls) { const b = el('button', label, 'small ' 
 async function loadAgent() {
   let a;
   try { a = await getJSON('/v2/autonomy'); } catch (e) { $('agentErr').textContent = e.message; return; }
-  $('agentModeNow').textContent = 'Mode for all cases: ' + a.mode + (a.forced_manual ? ' (forced by AUTONOMY_DISABLED)' : '') + '.';
+  $('agentModeNow').textContent = 'Mode for all cases: ' + a.mode + (a.forced_manual ? ' (forced by AUTONOMY_DISABLED)' : '') +
+    (a.settings_ok === false ? ' (settings unavailable: run migration 0004; every follow-up waits for an officer)' : '') + '.';
   $('agentManual').disabled = a.mode === 'manual'; $('agentSupervised').disabled = a.mode === 'supervised' || a.forced_manual;
   const c = a.counts, tiles = $('agentTiles'); tiles.replaceChildren();
   [[c.sent_on_its_own, 'sent on their own'], [c.sent_by_an_officer, 'sent by an officer'], [c.held, 'waiting for an officer'],

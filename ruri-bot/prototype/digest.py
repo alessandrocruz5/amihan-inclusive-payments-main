@@ -56,11 +56,14 @@ def activity(eng, since: Optional[str] = None) -> dict:
                 r["in_sample"] = True
                 if sum(x["in_sample"] for x in auto) >= pol.sample_min:
                     break
-    log = eng.settings.entries()
+    try:
+        log, settings_ok = eng.settings.entries(), True
+    except Exception:  # e.g. migration 0004 not run: every follow-up is held (manual) until it is
+        log, settings_ok = [], False
     return {
         "since": start.isoformat(timespec="minutes"), "mode": eng.settings.mode_for(None),
         "forced_manual": eng.settings.mode_for(None) == "manual" and os.environ.get("AUTONOMY_DISABLED", "").strip().lower() in ("1", "true", "yes", "on"),
-        "settings": log[-20:][::-1],
+        "settings": log[-20:][::-1], "settings_ok": settings_ok,
         "counts": {"sent_on_its_own": len(auto),
                    "sent_by_an_officer": sum(1 for r in rows if r["status"] == "sent" and not r["auto"]),
                    "held": sum(1 for r in rows if r["status"] == "held"),

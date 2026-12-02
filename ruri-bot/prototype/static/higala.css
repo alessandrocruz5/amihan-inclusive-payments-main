@@ -197,3 +197,5 @@ details.presenter button.alt:hover { background:var(--ink); color:#fff; box-shad
 #startBox .samples button.primary:hover { background:var(--h-teal-800); color:#fff; }
 details.presenter #demoWho { border-bottom:1px dashed var(--hair); padding-bottom:12px; }
 details.presenter #demoWho select { margin-top:6px; font-size:16px; }
+details.presenter #phoneCheck { border-bottom:1px dashed var(--hair); padding-bottom:12px; }
+details.presenter #phoneCheckOut { margin-top:8px; font-size:14px; }

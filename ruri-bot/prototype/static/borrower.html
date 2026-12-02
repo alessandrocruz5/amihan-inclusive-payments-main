@@ -104,6 +104,12 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 
     <details class="presenter" id="presenterBox">
       <summary>For the presenter</summary>
+      <div id="phoneCheck">
+        <button id="phoneCheckBtn" class="alt small" type="button">Check this phone</button>
+        <p class="note">What this phone can do for read-aloud and talk-to-reply, per language. Nothing is recorded and nothing is sent.</p>
+        <div class="tablewrap" id="phoneCheckOut" hidden><table><thead><tr><th>Language</th><th>Read aloud (on the phone)</th><th>Talk to reply</th></tr></thead><tbody id="phoneCheckRows"></tbody></table></div>
+        <p class="note" id="phoneCheckMore"></p>
+      </div>
       <div id="demoWho">
         <label for="applyWho">Which synthetic borrower you play</label>
         <select id="applyWho"></select>
@@ -390,6 +396,36 @@ $('micBtn').onclick = async () => {
 $('voiceStart').onclick = () => {
   if (!$('voiceAck').checked) { fail(t('needTick').replace('documents', 'voices')); $('voiceAck').focus(); return; }
   $('voiceBox').hidden = true; startListening();
+};
+
+// ---------- Check this phone (presenter): what read-aloud and talk-to-reply can do here ----------
+// Reads the browser's capabilities only: no recording, no microphone prompt, nothing sent.
+$('phoneCheckBtn').onclick = async () => {
+  const rows = $('phoneCheckRows'); rows.replaceChildren();
+  const voices = 'speechSynthesis' in window ? speechSynthesis.getVoices() : [];
+  const langs = [['English', 'en', 'en-PH'], ['Tagalog / Filipino', 'tl', 'fil-PH'], ['Cebuano', 'ceb', 'ceb-PH'],
+                 ['Ilocano', 'ilo', null], ['Hiligaynon', 'hil', null]];
+  for (const [name, code, hear] of langs) {
+    const prefixes = SPEECH[code] || [code];
+    const mine = voices.filter(v => prefixes.includes(v.lang.toLowerCase().replace('_', '-').split('-')[0]));
+    const local = mine.filter(v => v.localService);
+    const say = local.length ? 'yes (' + local.length + ' on-phone voice' + (local.length > 1 ? 's' : '') + ')'
+      : mine.length ? 'no (only online voices: hidden by design)' : 'no voice';
+    let talk = 'not offered for this language';
+    if (hear) {
+      if (!SR) talk = 'not supported by this browser';
+      else if (SR.available) {
+        try {
+          const st = await SR.available({ langs: [hear], processLocally: true });
+          talk = st === 'available' ? 'yes, on the phone' : st === 'downloadable' ? 'on the phone after a language download; otherwise online' : 'online only (voice goes to the browser\'s speech service)';
+        } catch (_) { talk = 'online only (voice goes to the browser\'s speech service)'; }
+      } else talk = 'online only (voice goes to the browser\'s speech service)';
+    }
+    const tr = el('tr'); cell(tr, name); cell(tr, say); cell(tr, talk); rows.appendChild(tr);
+  }
+  $('phoneCheckOut').hidden = false;
+  $('phoneCheckMore').textContent = 'Browser: ' + navigator.userAgent.replace(/\s*\(KHTML[^)]*\)/, '') + ' · secure page: ' + (window.isSecureContext ? 'yes' : 'no (the microphone needs https)') +
+    ' · voices on this phone: ' + voices.length + (voices.length ? '' : ' (some phones load voices late: tap again in a moment)');
 };
 
 // a follow-up that left the app: say so, and say when v1's test outbox stood in for a real text

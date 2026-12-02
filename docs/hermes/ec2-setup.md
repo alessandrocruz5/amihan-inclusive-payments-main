@@ -62,7 +62,7 @@ the box from your PC, from the repo folder:
 ```powershell
 scp -i "C:\path\to\your-key.pem" docs\hermes\SOUL.md ubuntu@<ec2-public-address>:~/.hermes/SOUL.md
 ```
-Then on the box, remove Windows line endings the copy may carry: `sed -i 's/$//' ~/.hermes/SOUL.md`.
+Then on the box, remove Windows line endings the copy may carry: `sed -i 's/\r$//' ~/.hermes/SOUL.md`.
 Then `sudo systemctl restart <your-hermes-service>`, and in Telegram send `/new` (a
 conversation only reads `SOUL.md` when it starts). If the service runs as root, copy it to
 `/root/.hermes/SOUL.md` instead.

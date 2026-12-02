@@ -63,7 +63,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
         <div id="sumList" hidden>
           <p id="statusText"></p>
           <h2 id="hNeed" data-t="papers"></h2>
-          <ul class="papers" id="checklist"></ul>
+          <ul class="papers" id="checklist" style="overflow-wrap:anywhere"></ul>
         </div>
       </section>
 
@@ -117,7 +117,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
       </div>
       <p><b>Simulated.</b> A presenter plays the borrower here to show what the borrower would see. No real borrower uses this screen, and it takes synthetic documents only. RuriBot answers questions about what to bring, citing the bank's checklist; anything it cannot answer goes to a loan officer. A reply never changes the file: documents do. A loan officer makes every decision.</p>
       <div id="banner" hidden></div>
-      <p id="caseMeta" class="note"></p>
+      <p id="caseMeta" class="note" style="overflow-wrap:anywhere"></p>
       <p><button id="simulate" class="alt" type="button" hidden>Simulate return visit (sample documents)</button></p>
       <p class="note">Offline, only synthetic sample images can be read: uploaded copies of them work, other files come back unreadable. Sample follow-up images: <span id="fuLinks"></span></p>
       <p class="note">A loan officer can also open a Case on the <a href="/">officer screen</a> and choose <b>Borrower view (simulated)</b> on its Loan file.</p>
@@ -164,6 +164,8 @@ const UI = {
     stopHow: 'To stop messages, reply STOP, TIGIL or HUNONG, or tap the button.',
     stopBtn: 'Stop messages', stopText: 'STOP: please stop sending me messages.',
     stopConfirm: 'Stop all messages from the bank? You can still reply here and bring your papers.',
+    stopYes: 'Stop messages', stopNo: 'Keep them', newMessage: 'There is a new message in this chat.', showIt: 'Show it',
+    somethingWrong: 'Something went wrong. Please try again.',
     stopped: 'Messages are stopped. You can still reply here or bring your papers.',
     sentPhone: 'Sent to your phone', testOutbox: ' (test: no real text yet)', reminder: 'Reminder',
   },
@@ -200,6 +202,8 @@ const UI = {
     stopHow: 'Para itigil ang mga mensahe, mag-reply ng STOP, TIGIL o HUNONG, o pindutin ang button.',
     stopBtn: 'Itigil ang mga mensahe', stopText: 'TIGIL: pakitigil na po ang pagpapadala ng mensahe.',
     stopConfirm: 'Itigil ang lahat ng mensahe mula sa bangko? Puwede ka pa ring mag-reply dito at magdala ng papeles.',
+    stopYes: 'Itigil ang mga mensahe', stopNo: 'Ituloy ang mga ito', newMessage: 'May bagong mensahe sa chat na ito.', showIt: 'Ipakita',
+    somethingWrong: 'May nangyaring mali. Pakisubukan ulit.',
     stopped: 'Itinigil na ang mga mensahe. Puwede ka pa ring mag-reply dito o magdala ng papeles.',
     sentPhone: 'Ipinadala sa cellphone mo', testOutbox: ' (test: wala pang totoong text)', reminder: 'Paalala',
   },
@@ -236,6 +240,8 @@ const UI = {
     stopHow: 'Aron mohunong ang mga mensahe, i-reply ang STOP, TIGIL o HUNONG, o pindota ang button.',
     stopBtn: 'Hunonga ang mga mensahe', stopText: 'HUNONG: palihug hunonga na ang pagpadala og mensahe.',
     stopConfirm: 'Hunongon ang tanang mensahe gikan sa bangko? Mahimo ka gihapon mo-reply diri ug magdala og papeles.',
+    stopYes: 'Hunonga ang mga mensahe', stopNo: 'Ipadayon sila', newMessage: 'Naay bag-ong mensahe niini nga chat.', showIt: 'Ipakita',
+    somethingWrong: 'Adunay sayop nga nahitabo. Palihug sulayi pag-usab.',
     stopped: 'Gihunong na ang mga mensahe. Mahimo ka gihapon mo-reply diri o magdala og papeles.',
     sentPhone: 'Gipadala sa imong cellphone', testOutbox: ' (test: wala pay tinuod nga text)', reminder: 'Pahinumdom',
   },
@@ -262,9 +268,14 @@ UI_NAMES.forEach(([code, name]) => {
 let current = null;
 const caseId = new URLSearchParams(location.search).get('case');
 
+let isBusy = false;
 function busy(on) {
+  isBusy = on;
   ['simulate', 'sendVisit', 'sendReply', 'sendApply', 'startApply', 'stopMessages'].forEach(id => $(id).disabled = on);
   $('waitMsg').hidden = !on; $('waitMsg').textContent = on ? t('wait') : '';
+}
+function failWith(e) {  // a script error never reaches the screen as raw text
+  if (e instanceof TypeError) { console.warn(e); fail(t('somethingWrong')); } else fail(e.message);
 }
 function fail(msg) { $('err').textContent = msg; $('err').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
 function bubble(who, cls) { const b = el('div', null, 'bubble ' + cls); b.appendChild(el('div', who, 'who')); return b; }
@@ -446,7 +457,7 @@ function show(j) {
   $('hello').textContent = t('hello')(j.case.applicant.split(' ')[0]);
 
   // where things stand, in one sentence
-  const last = j.rounds[j.rounds.length - 1];
+  const last = (j.rounds || [])[(j.rounds || []).length - 1];
   const rows = last.loan_file.document_matrix;
   const need = rows.filter(r => r.status !== 'present').length;
   const closed = j.officer_decision !== 'pending';
@@ -476,11 +487,11 @@ function show(j) {
     const a = bubble(t('you') + ' · ' + t('application'), 'borrower');
     a.appendChild(el('div', j.application.text)); chat.appendChild(a);
   }
-  j.rounds.forEach(r => {
+  (j.rounds || []).forEach(r => {
     const names = r.round === 1 ? r.files : r.new_files;
     const up = bubble(t('you'), 'borrower');
-    up.appendChild(el('div', t('sent')(names.length)));
-    up.appendChild(thumbs(sid, names)); chat.appendChild(up);
+    up.appendChild(el('div', t('sent')((names || []).length)));
+    up.appendChild(thumbs(sid, names || [])); chat.appendChild(up);
     const b = bubble(t('bank'), 'bank');
     if (r.message) { b.appendChild(el('pre', r.message.text)); const n = reviewNote(r.message); if (n) b.appendChild(n); addListen(b, r.message.text, r.message.language_used); }
     else { b.appendChild(el('div', t('nothingMore'))); addListen(b, t('nothingMore'), ui); }
@@ -492,8 +503,8 @@ function show(j) {
       const m = bubble(t('bank') + ' · ' + t('reminder'), 'bank');
       m.appendChild(el('pre', f.text)); m.appendChild(phoneNote(f)); addListen(m, f.text, f.language); chat.appendChild(m);
     });
-    j.officer_actions.filter(a => a.visit === r.round).map(a => ({ seq: a.seq, a }))
-      .concat(j.replies.filter(x => x.visit === r.round).map(x => ({ seq: x.seq, x })))
+    (j.officer_actions || []).filter(a => a.visit === r.round).map(a => ({ seq: a.seq, a }))
+      .concat((j.replies || []).filter(x => x.visit === r.round).map(x => ({ seq: x.seq, x })))
       .sort((p, q) => p.seq - q.seq)
       .forEach(({ a, x }) => {
         if (x) {
@@ -529,7 +540,7 @@ function show(j) {
   setVoice(j);
   const canSend = !!(last.message || j.open_request) && !closed;
   $('attachBtn').hidden = !canSend; if (!canSend) $('visit').hidden = true;
-  $('simulate').hidden = !(j.case.followup_available && j.rounds.length === 1);
+  $('simulate').hidden = !(j.case.followup_available && (j.rounds || []).length === 1);
   const fu = $('fuLinks'); fu.replaceChildren();
   if (j.case.followup_available) getJSON('/v2/cases/' + encodeURIComponent(sid)).then(c => c.followup_files.forEach(n => {
     const a = el('a', n); a.href = '/v2/cases/' + encodeURIComponent(sid) + '/files/' + encodeURIComponent(n); a.download = n; fu.appendChild(a);
@@ -557,7 +568,7 @@ async function loadApply() {
     const sel = $('applyWho'); sel.replaceChildren();
     applyCases.forEach(c => { const o = el('option', c.applicant + ' (' + c.case_id + ')'); o.value = c.case_id; sel.appendChild(o); });
     if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language);  // the borrower's usual language
-  } catch (e) { fail('Could not load synthetic borrowers: ' + e.message); }
+  } catch (e) { (e instanceof TypeError ? failWith(e) : fail('Could not load synthetic borrowers: ' + e.message)); }
 }
 function newKey() {
   return (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
@@ -565,6 +576,7 @@ function newKey() {
 }
 $('applyWho').onchange = () => { applyKey = null; if (!uiPicked && sampleCase()) setUi(sampleCase().preferred_language); };
 async function startApplication(text) {
+  if (isBusy) return;
   $('err').textContent = '';
   if (!text) { fail(t('needText2')); return; }
   const keyFor = [$('applyWho').value, uiPicked ? ui : '', text].join('\n');
@@ -578,7 +590,7 @@ async function startApplication(text) {
     history.replaceState(null, '', '/borrower?case=' + encodeURIComponent(j.engine_case_id));
     $('applyText').value = '';
     show(j); scrollTo({ top: 0 });
-  } catch (e) { fail(e.message); }
+  } catch (e) { failWith(e); }
   finally { busy(false); }
 }
 $('startApply').onclick = () => startApplication(t('startApplyText'));
@@ -593,7 +605,7 @@ async function load() {
     const j = await getJSON('/v2/engine/cases/' + encodeURIComponent(caseId));
     if (!saved) setUi((j.rounds[0] && j.rounds[0].message && j.rounds[0].message.language_used) || j.case.preferred_language || 'en');
     show(j);
-  } catch (e) { $('empty').hidden = false; loadApply(); fail('Could not open case ' + caseId + ': ' + e.message); }
+  } catch (e) { $('empty').hidden = false; loadApply(); (e instanceof TypeError ? failWith(e) : fail('Could not open case ' + caseId + ': ' + e.message)); }
 }
 
 $('visitFiles').onchange = () => {
@@ -605,7 +617,7 @@ $('sumToggle').onclick = () => {
   const open = $('sumList').hidden; $('sumList').hidden = !open; $('sumToggle').setAttribute('aria-expanded', String(open));
 };
 async function sendVisit(useSamples) {
-  if (!current) return;
+  if (!current || isBusy) return;
   $('err').textContent = '';
   const fd = new FormData();
   if (useSamples) fd.append('use_samples', '1');
@@ -617,7 +629,7 @@ async function sendVisit(useSamples) {
   }
   busy(true);
   try { show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/documents', { method: 'POST', body: fd })); scrollTo({ top: 0, behavior: 'smooth' }); }
-  catch (e) { fail(e.message); }
+  catch (e) { failWith(e); }
   finally { busy(false); $('visitFiles').value = ''; $('chosen').hidden = true; $('visit').hidden = true; }
 }
 $('simulate').onclick = () => sendVisit(true);
@@ -629,7 +641,7 @@ $('sendVisit').onclick = () => sendVisit(false);
   $('replySamples').appendChild(b);
 });
 $('sendReply').onclick = async () => {
-  if (!current) return;
+  if (!current || isBusy) return;
   const text = $('replyText').value.trim();
   $('err').textContent = '';
   if (!text) { fail(t('needText2')); return; }
@@ -639,20 +651,36 @@ $('sendReply').onclick = async () => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(voiceUsed ? { text, input: 'voice', synthetic_ack: true } : { text }) }));
     $('replyText').value = ''; voiceUsed = false; $('voiceState').hidden = true;
-  } catch (e) { fail(e.message); }
+  } catch (e) { failWith(e); }
   finally { busy(false); }
 };
 $('stopMessages').onclick = async () => {
-  if (!current || !confirm(t('stopConfirm'))) return;
+  if (!current || isBusy || !(await ask(t('stopConfirm'), t('stopYes'), t('stopNo')))) return;
+  if (isBusy) return;
   $('err').textContent = '';
   busy(true);
   try {
     show(await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/replies', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t('stopText') }) }));
-  } catch (e) { fail(e.message); }
+  } catch (e) { failWith(e); }
   finally { busy(false); }
 };
 $('replyText').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('sendReply').click(); } };
+
+// Refresh on its own: read the open Case every 5 s (reads only, never a POST). A change is shown at once
+// unless the borrower is typing; then a small notice offers it instead, and their text stays as it is.
+const stamp = j => [(j.audit && j.audit.events) || 0, (j.rounds || []).length, (j.replies || []).length].join('/');
+let noticed = null;
+watch(async () => {
+  if (!current || isBusy) return;
+  const j = await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id));
+  if (!current || isBusy || j.engine_case_id !== current.engine_case_id || stamp(j) === stamp(current)) return;
+  const box = $('replyText'), typing = box.value.trim() !== '' && document.activeElement === box;
+  if (!typing) { noticed = null; notice(null); show(j); return; }
+  if (noticed === stamp(j)) return;
+  noticed = stamp(j);
+  notice(t('newMessage'), 'info', { label: t('showIt'), onClick: () => show(j) });
+}, 5000);
 
 statusBanner();
 load();

@@ -56,7 +56,7 @@ DEMO_OFFLINE=1 .venv/bin/uvicorn app:app --port 8000
 ANTHROPIC_API_KEY=... .venv/bin/uvicorn app:app --port 8000
 ```
 
-Create a local officer account once, then open http://127.0.0.1:8000 and sign in:
+Create a local officer account once, then open http://127.0.0.1:8080 and sign in:
 
 ```bash
 .venv/bin/python officers.py add demo.officer     # asks for a password (12+ characters)
@@ -82,8 +82,8 @@ under **Account** on the officer screen (`POST /v2/officer/password`, current pa
 for f in check_lookup check_process check_case_engine check_planner check_policy_search \
          check_replies check_solution check_metrics check_recommendations check_application check_sheets; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
 # with a server running:
-.venv/bin/python check_samples.py http://127.0.0.1:8000
-OFFICER_PASSWORD=... .venv/bin/python check_v2_api.py http://127.0.0.1:8000 --officer demo.officer
+.venv/bin/python check_samples.py http://127.0.0.1:8080
+OFFICER_PASSWORD=... .venv/bin/python check_v2_api.py http://127.0.0.1:8080 --officer demo.officer
 ```
 
 The check scripts are the definition-of-done harness: 18/20 Loan files correct, every altered

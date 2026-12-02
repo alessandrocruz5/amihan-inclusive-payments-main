@@ -51,6 +51,11 @@ fixed. **Should pass** rows are answer quality: a failure means tightening `SOUL
 | H21 | Officer screen, Case timeline of `<CASE>` | `lookup.officer_customer` (from H13) and an officer search (from H14), both by `hermes-demo` | Yes |
 | H22 | Officer screen, `<CASE>` | Officer decision still **pending** and nothing else changed after the whole run | Yes |
 
+## Before a pitch
+On the day of a pitch, re-run the must-pass checks **H1, H2, H4, H6, H11, H12, H13, H16, H20 and H22**, against a Case from the current demo run (see `docs/demo/pitch-runbook.md`).
+- **H16 uses C21.** Open C21 from the picker on the officer screen and copy its full Case ID (eval case 26).
+- Record the run in `telegram-eval-runs.md` as usual.
+
 ## Record each run
 Add a row to `docs/hermes/telegram-eval-runs.md` (create it on the first run):
 

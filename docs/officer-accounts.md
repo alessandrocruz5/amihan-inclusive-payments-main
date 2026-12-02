@@ -10,7 +10,7 @@ Loan officers sign in with their own username and password. The **officer screen
 
 1. Open the site:
    - Live: https://amihan-inclusive-payments-theta.vercel.app/
-   - Local: http://127.0.0.1:8000/
+   - Local: http://127.0.0.1:8080/
 2. You are sent to the sign-in page. Enter your **username** and **password**, then select **Sign in**.
 3. To leave, select **Sign out** in the header of the officer screen.
 

@@ -10,8 +10,8 @@
   .tabs { display:inline-flex; gap:4px; flex-wrap:wrap; margin:8px 0 20px; padding:5px; background:var(--paper); border-radius:999px; box-shadow:var(--shadow); }
   .tabs button { background:transparent; color:var(--ink-2); border:0; padding:10px 18px; font-weight:600; box-shadow:none; }
   .tabs button:hover { background:var(--paper-2); color:var(--ink); box-shadow:none; }
-  .tabs button[aria-selected=true] { background:var(--h-teal-700); color:#fff; }
-  .picker { background:var(--paper); border:1px solid rgba(18,18,18,.07); border-radius:var(--r-lg); box-shadow:var(--shadow); padding:20px; margin-bottom:24px; }
+  .tabs button[aria-selected=true] { background:var(--h-teal-700); color:var(--on-accent); }
+  .picker { background:var(--paper); border:1px solid var(--hair); border-radius:var(--r-lg); box-shadow:var(--shadow); padding:20px; margin-bottom:24px; }
   .picker .note { margin:10px 0 0; }
   .split { display:grid; grid-template-columns:minmax(0, 7fr) minmax(0, 5fr); gap:0 clamp(24px, 3vw, 44px); align-items:start; }
   @media (max-width:980px) { .split { grid-template-columns:minmax(0, 1fr); } }
@@ -20,12 +20,12 @@
   .filehead h2 { font-size:clamp(24px, 2.6vw, 30px); font-weight:700; letter-spacing:-.015em; line-height:1.15; margin:0; }
   .decision { display:inline-block; margin:12px 0 0; padding:12px 16px; border:1px solid var(--hair); border-radius:var(--r-sm); background:var(--paper-2); color:var(--ink); font-size:14px; }
   .flag, .reply, .act { border:1.5px solid var(--hair); border-radius:12px; padding:12px 16px; margin-bottom:10px; background:var(--paper); }
-  .flag { border-color:#f0d29a; background:var(--amber-wash); } .flag.tamper { border-color:#f3b8b2; background:var(--red-wash); }
+  .flag { border-color:var(--amber-line); background:var(--amber-wash); } .flag.tamper { border-color:var(--red-line); background:var(--red-wash); }
   .flag .k { margin-bottom:6px; } .flag .k .pill { margin-right:8px; }
-  .reply.officer { border-color:#f0d29a; background:var(--amber-wash); }
+  .reply.officer { border-color:var(--amber-line); background:var(--amber-wash); }
   .reply blockquote { margin:6px 0; padding:0 0 0 12px; border-left:1.5px solid var(--hair); font-style:italic; color:var(--ink); }
-  .act.approved { border-color:var(--h-teal-100); background:var(--h-teal-050); } .act.declined { border-color:#f3b8b2; background:var(--red-wash); }
-  .act.more_info_requested { border-color:#f0d29a; background:var(--amber-wash); }
+  .act.approved { border-color:var(--h-teal-100); background:var(--h-teal-050); } .act.declined { border-color:var(--red-line); background:var(--red-wash); }
+  .act.more_info_requested { border-color:var(--amber-line); background:var(--amber-wash); }
   mark { background:var(--red-wash); color:inherit; border-bottom:2px solid var(--red); padding:0 1px; }
   .opts { display:flex; flex-wrap:wrap; gap:8px 20px; margin:4px 0 14px; }
   .opts label, .items label { display:inline-flex; align-items:center; gap:8px; font-weight:400; margin:0; cursor:pointer; color:var(--ink); font-size:15px; }
@@ -42,6 +42,19 @@
   #drop.over { border-style:solid; border-color:var(--h-teal-700); background:var(--h-teal-050); }
   #names { margin:10px 0 0; padding-left:18px; color:var(--ink-2); font-size:14px; text-align:left; }
   .loopneed { margin-bottom:6px; }
+  /* loop replay: a read of the recorded Case timeline */
+  .replay { margin:12px 0; padding:14px 16px; border:1px solid var(--hair); border-radius:var(--r); background:var(--paper-2); }
+  .replay h3 { margin:0 0 2px; }
+  .replay ol { list-style:none; margin:10px 0 0; padding:0; }
+  .replay li { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; padding:8px 10px; border:1px solid transparent; border-radius:var(--r-sm); overflow-wrap:anywhere; }
+  .replay li[hidden] { display:none; }
+  .replay li.now { border-color:var(--h-teal-700); background:var(--paper); }
+  .replay .pill { white-space:normal; }
+  .replay .rb.code { color:var(--accent-ink); background:var(--accent-wash); }
+  .replay .rb.reading { color:var(--amber); background:var(--amber-wash); }
+  .replay .rb.person { color:var(--ink); background:var(--band); }
+  .replay .ctl { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .replay .legend { display:flex; flex-wrap:wrap; gap:6px 12px; margin-top:8px; align-items:center; }
   /* the intake queue holds 20 cases: cap it so the opening row stays balanced */
   .capped { max-height:420px; overflow:auto; }
   .capped th { position:sticky; top:0; z-index:1; }
@@ -72,20 +85,15 @@
   .num { background:var(--h-teal-050); color:var(--h-teal-800); }
   .tile { background:var(--h-teal-050); }
   mark { background:var(--amber-wash); border-bottom-color:var(--amber); }
-  .band .screen { color:rgba(255,255,255,.78); }
-  .band button { height:40px; padding:0 18px; background:rgba(255,255,255,.12); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.28); }
-  .band button:hover { background:rgba(255,255,255,.2); color:#fff; }
-  button.alt, a.btn.alt { background:var(--paper); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--hair); }
-  button.alt:hover, a.btn.alt:hover { background:var(--paper-2); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--ink-3); }
-  button.small { padding:7px 14px; font-size:13.5px; }
+  .band .screen { color:var(--on-dark-2); }
   /* the opening: white and compact, no marketing band */
   .hero { background:var(--paper); color:var(--ink); border-bottom:1px solid var(--band); }
   .hero .in { padding-top:clamp(24px, 3.5vw, 40px); padding-bottom:clamp(20px, 3vw, 32px); }
   .hero h1 { color:var(--ink); font-family:var(--display); font-weight:700; font-size:clamp(28px, 3.6vw, 42px); letter-spacing:-.02em; }
   .hero .lede { color:var(--ink-2); }
   .hero .lede b { color:var(--ink); }
-  .hero .cta button { background:var(--h-teal-700); color:#fff; box-shadow:none; }
-  .hero .cta button:hover { background:var(--h-teal-800); color:#fff; }
+  .hero .cta button { background:var(--h-teal-700); color:var(--on-accent); box-shadow:none; }
+  .hero .cta button:hover { background:var(--h-teal-800); color:var(--on-accent); }
   .hero .cta a.link { color:var(--h-teal-800); }
   .hero :focus-visible { outline:none; box-shadow:var(--ring); }
   .looptiles .t { background:var(--paper); box-shadow:none; border:1px solid var(--hair); }
@@ -93,16 +101,31 @@
   .looptiles .t b { letter-spacing:.02em; text-transform:none; font-size:14.5px; font-family:var(--display); font-weight:600; }
   .looptiles .t span { color:var(--ink-3); }
   .looptiles .t.person { background:var(--h-teal-700); border-color:var(--h-teal-700); }
-  .looptiles .t.person i { background:rgba(255,255,255,.2); color:#fff; }
+  .looptiles .t.person i { background:var(--on-dark-fill-2); color:var(--on-accent); }
   .trust { border-top-color:var(--band); color:var(--ink-2); }
   .trust span::before { color:var(--h-teal-700); }
   /* account: change password (eval case 28) */
-  .account { background:var(--paper); border-bottom:1px solid var(--line, #e3e6e4); }
+  .account { background:var(--paper); border-bottom:1px solid var(--hair); }
   .account .in { padding-top:20px; padding-bottom:24px; }
   .account form { max-width:26rem; display:grid; gap:12px; }
   .account label { margin-bottom:2px; }
   .account .msg { margin:4px 0 0; min-height:1.2em; }
-  .account .msg.err { color:var(--red-ink, #a32020); }
+  .account .msg.err { color:var(--red-ink); }
+  /* demo run: the run line, and the progress and error beside the buttons */
+  .runline { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin:0 0 10px; }
+  .runline .note { margin:0; }
+  .runbtns { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-top:12px; }
+  .runbtns .note, .runbtns .err, .picker .row .err { margin:0; align-self:center; }
+  .linkbtn { background:none; border:0; box-shadow:none; padding:0; font-weight:600; color:var(--h-teal-800); text-decoration:underline; cursor:pointer; }
+  .linkbtn:hover { background:none; box-shadow:none; color:var(--h-teal-700); }
+  /* a projector is often 1280x720: keep the picker and the Open cases table near the top */
+  @media (max-height: 800px) {
+    .hero .in { padding-top:14px; padding-bottom:12px; row-gap:10px; }
+    .hero .lede { margin-bottom:12px; }
+    .looptiles .t { padding:8px 12px; }
+    .looptiles .t i { margin-bottom:4px; }
+    .trust { padding-top:8px; }
+  }
 </style>
 <script>
 // Password gate (ADR 0002): any 401 means the session is missing or expired, so go to sign-in.
@@ -111,7 +134,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 </script>
 <script src="/static/ruri.js"></script>
 </head>
-<body>
+<body class="officer">
 <header class="band">
   <div class="in">
     <a class="mark" href="/">RuriBot</a>
@@ -194,21 +217,29 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
       <div class="grow"><label for="officer">Officer name (logged when you open a Loan file)</label>
         <input id="officer" type="text" maxlength="80" value="demo-officer" autocomplete="off"></div>
       <button id="run" type="button">Open new case</button>
+      <p class="err" id="runErr" role="alert"></p>
     </div>
+    <p class="note" id="caseNote"></p>
     <p class="note">Synthetic borrowers only (samples_20). Each new case gets its own Case timeline. <span id="readerNote"></span></p>
+    <div class="runbtns">
+      <button id="demoRun" class="alt small" type="button">Start a new demo run</button>
+      <span id="demoRunProgress" class="note" role="status"></span>
+      <p class="err" id="demoRunErr" role="alert"></p>
+    </div>
     <div id="v2err" class="err" role="alert"></div>
   </section>
 
   <!-- Case queue and Case review -->
   <section id="view-officer">
     <div class="grid2">
-      <section class="sheet" aria-labelledby="hOpen">
+      <section class="sheet" aria-labelledby="hOpen" style="grid-column:1 / -1">
         <h2 id="hOpen">Open cases on this server</h2>
+        <div class="runline" id="runLine" hidden><span class="note" id="runLineText"></span><button id="showAllCases" class="linkbtn" type="button"></button></div>
         <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Visits</th><th class="hide-sm">Events</th><th class="hide-sm">Views</th><th>Decision</th></tr></thead>
           <tbody id="sessions"><tr><td colspan="7" class="note">None yet.</td></tr></tbody></table></div>
         <p class="note">Click a row to review that case.</p>
       </section>
-      <section class="sheet" aria-labelledby="hQueue">
+      <section class="sheet" aria-labelledby="hQueue" style="grid-column:1 / -1">
         <h2 id="hQueue">Synthetic intake queue</h2>
         <div class="tablewrap capped"><table><thead><tr><th>Case</th><th>Applicant</th><th>Status</th><th>Gaps</th><th>Flags</th><th class="hide-sm">Decision</th></tr></thead>
           <tbody id="queue"><tr><td colspan="6" class="note">Loading...</td></tr></tbody></table></div>
@@ -296,6 +327,8 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
       <section class="sheet" id="loopCard">
         <h2>Agent loop</h2>
         <p class="note" style="margin-top:0">Plan → act → check, each time something reaches the case. The plan is fixed by policy and case data, not chosen by a model.</p>
+        <div class="row"><button id="replayBtn" class="alt" type="button" aria-expanded="false" aria-controls="replay">Replay the loop</button></div>
+        <div id="replay" class="replay" hidden></div>
         <div id="loopNeeds"></div>
         <div id="loopMetrics" class="note"></div>
         <div id="loopIters"></div>
@@ -363,7 +396,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
     <section class="sheet">
       <div class="row top between">
         <h2 style="margin:0">Pilot metrics</h2>
-        <div class="row top"><button id="metricsRefresh" class="alt small" type="button">Refresh</button> <a class="btn alt small" href="/v2/metrics.csv" download style="padding:5px 10px;font-size:13px">Download CSV</a></div>
+        <div class="row top"><button id="metricsRefresh" class="alt small" type="button">Refresh</button> <a class="btn alt small" href="/v2/metrics.csv" download>Download CSV</a></div>
       </div>
       <p class="note">Every figure is replayed from the Case timelines. Synthetic demo cases only. These measure the file-assembly process; none of them rates a borrower or feeds a decision.</p>
       <div class="tiles" id="metricTiles"></div>
@@ -427,6 +460,7 @@ let picked = [];
 let activeView = 'officer';
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   activeView = b.dataset.view;
+  closeReplay();
   document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
   ['officer', 'audit', 'metrics', 'v1', 'agent'].forEach(v => $('view-' + v).hidden = v !== activeView);
   $('picker').hidden = activeView === 'v1' || activeView === 'metrics' || activeView === 'agent';
@@ -434,6 +468,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   if (activeView === 'audit') loadAudit();
   if (activeView === 'metrics') loadMetrics();
   if (activeView === 'agent') loadAgent();
+  syncWatchers();
 });
 
 // ---------- agent activity: borrower follow-ups (ADR 0004, proposed) ----------
@@ -444,10 +479,18 @@ async function agentPost(url, body) {
   loadAgent();
 }
 function msgUrl(r, act) { return '/v2/engine/cases/' + encodeURIComponent(r.case_id) + '/messages/' + encodeURIComponent(r.message_id) + '/' + act; }
+const ACT = { pending: 'Pending', approved: 'Approved', declined: 'Declined', more_info_requested: 'More info requested' };
+const decisionWord = d => ACT[d] || String(d).replace(/_/g, ' ');
 function smallBtn(label, onclick, cls) { const b = el('button', label, 'small ' + (cls || 'alt')); b.type = 'button'; b.onclick = onclick; return b; }
 async function loadAgent() {
   let a;
-  try { a = await getJSON('/v2/autonomy'); } catch (e) { $('agentErr').textContent = e.message; return; }
+  try { a = await getJSON('/v2/autonomy'); }
+  catch (e) {
+    $('agentErr').textContent = e.message;
+    const tb = $('agentRows'); tb.replaceChildren(); const tr = el('tr');
+    cell(tr, 'Could not load follow-ups: ' + e.message + '. Press Refresh to try again.', 'note').colSpan = 5; tb.appendChild(tr);
+    return;
+  }
   $('agentModeNow').textContent = 'Mode for all cases: ' + a.mode + (a.forced_manual ? ' (forced by AUTONOMY_DISABLED)' : '') +
     (a.settings_ok === false ? ' (settings unavailable: run migration 0004; every follow-up waits for an officer)' : '') + '.';
   $('agentManual').disabled = a.mode === 'manual'; $('agentSupervised').disabled = a.mode === 'supervised' || a.forced_manual;
@@ -466,7 +509,7 @@ async function loadAgent() {
     else {
       const row = el('div', null, 'row');
       row.appendChild(smallBtn('Right', () => agentPost(msgUrl(r, 'review'), { verdict: 'right' })));
-      row.appendChild(smallBtn('Wrong', () => { if (confirm('Mark this message wrong? Follow-ups go back to manual for every case.')) agentPost(msgUrl(r, 'review'), { verdict: 'wrong' }); }));
+      row.appendChild(smallBtn('Wrong', async () => { if (await ask('Mark this message wrong? Follow-ups go back to manual for every case.', 'Mark wrong')) agentPost(msgUrl(r, 'review'), { verdict: 'wrong' }); }));
       d.appendChild(row);
     }
     sample.appendChild(d);
@@ -493,7 +536,7 @@ async function loadAgent() {
 }
 $('agentRefresh').onclick = loadAgent;
 $('agentManual').onclick = () => agentPost('/v2/autonomy', { mode: 'manual', why: 'set on the officer screen' });
-$('agentSupervised').onclick = () => { if (confirm('Let the agent send gap lists and reminders on its own when every check passes?')) agentPost('/v2/autonomy', { mode: 'supervised', why: 'set on the officer screen' }); };
+$('agentSupervised').onclick = async () => { if (await ask('Let the agent send gap lists and reminders on its own when every check passes?', 'Turn on')) agentPost('/v2/autonomy', { mode: 'supervised', why: 'set on the officer screen' }); };
 
 // ---------- status banner ----------
 statusBanner(s => {
@@ -503,15 +546,31 @@ statusBanner(s => {
 
 // ---------- cases ----------
 let cases = {}, current = null, roundIx = 0;
+let replayState = null;  // the open loop replay: { steps, items, shown, timer, playing }
+// The scenario picker: one group per category, in this order. Each option's value stays the sample id
+// (deep links and the guided demo set $('case').value = 'C10').
+const CATEGORY_GROUPS = [
+  ['clean', 'Clean file'], ['missing_documents', 'Missing documents'], ['cross_document_mismatch', 'Mismatch across documents'],
+  ['expired_unreadable_unrelated', 'Expired, unreadable or unrelated'], ['alteration_plausibility', 'Altered or implausible'],
+];
+function showCaseNote() { const c = cases[$('case').value]; $('caseNote').textContent = c && c.note ? c.note : ''; }
 getJSON('/v2/cases').then(j => {
-  const sel = $('case');
+  const sel = $('case'), groups = {};
   j.cases.forEach(c => {
     cases[c.case_id] = c;
-    const o = el('option', c.case_id + ' - ' + c.applicant + ' (' + langName(c.preferred_language) + ')' + (c.followup_available ? ' - has return visit' : ''));
-    o.value = c.case_id; sel.appendChild(o);
+    const k = CATEGORY_GROUPS.some(g => g[0] === c.category) ? c.category : 'other';
+    (groups[k] = groups[k] || []).push(c);
   });
+  CATEGORY_GROUPS.concat([['other', 'Other']]).forEach(([k, label]) => {
+    if (!groups[k]) return;
+    const g = el('optgroup'); g.label = label;
+    groups[k].forEach(c => { const o = el('option', c.case_id + ' · ' + c.applicant); o.value = c.case_id; g.appendChild(o); });
+    sel.appendChild(g);
+  });
+  showCaseNote();
   deepLink();
 }).catch(e => $('v2err').textContent = 'Could not load cases: ' + e.message);
+$('case').onchange = showCaseNote;
 loadQueue(); loadSessions(); loadChasers();
 
 // Deep links for demos: ?open=<engine case id> reviews an existing case (the Borrower view links back here);
@@ -531,15 +590,19 @@ async function deepLink() {
 }
 
 // Cases are stateful (case_engine): opening one starts a Case timeline; visits add to it.
+let opening = false;  // one open at a time: a second click while one is in flight does nothing
 async function startCase(caseId) {
-  $('v2err').textContent = ''; $('run').disabled = true;
+  if (opening) return;
+  opening = true;
+  const btn = $('run');
+  $('v2err').textContent = ''; $('runErr').textContent = ''; btn.disabled = true; btn.textContent = 'Opening ' + caseId + '…';
   try {
     const lang = $('lang').value;
     const body = { sample_case: caseId }; if (lang) body.language = lang;
     show(await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
     reveal();
-  } catch (e) { $('v2err').textContent = e.message; }
-  finally { $('run').disabled = false; }
+  } catch (e) { $('v2err').textContent = e.message; $('runErr').textContent = e.message; }
+  finally { opening = false; btn.disabled = false; btn.textContent = 'Open new case'; }
 }
 $('run').onclick = () => startCase($('case').value);
 
@@ -561,6 +624,7 @@ async function logOfficerView() {
   try {
     current = await getJSON('/v2/engine/cases/' + encodeURIComponent(current.engine_case_id) + '/officer-view', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ officer: who }) });
+    clearPending();  // this answer is the latest Case, so a waiting "New activity" is already on screen
     renderOfficer(); loadSessions();
   } catch (e) { $('v2err').textContent = e.message; }
 }
@@ -606,16 +670,75 @@ async function loadChasers() {
 }
 $('silentDays').onchange = loadChasers;
 
+// ---------- demo run (a time marker in this browser; nothing is deleted or stored on the server) ----------
+const DEMO_RUN = [  // keep in step with app.py DEMO_SEED
+  ['C01', 'Magandang araw po. Gusto ko pong mag-apply ng agri loan para sa palay ngayong tag-ulan.'],
+  ['C07', null], ['C10', null], ['C13', null], ['C19', null],
+];
+const memStore = {};  // used when the browser blocks localStorage
+const keep = {
+  get(k) { try { const v = localStorage.getItem(k); if (v !== null) return v; } catch (_) {} return k in memStore ? memStore[k] : null; },
+  set(k, v) { memStore[k] = v; try { localStorage.setItem(k, v); } catch (_) {} },
+};
+const runMarker = () => { const t = Date.parse(keep.get('ruri.demoRunSince') || ''); return isNaN(t) ? null : t; };
+const showAllCases = () => keep.get('ruri.demoShowAll') === '1';
+let sessionRows = [];  // the last Open cases rows, oldest first
+function visibleSessions() {
+  const since = runMarker();
+  if (since === null || showAllCases()) return sessionRows;
+  return sessionRows.filter(c => { const t = Date.parse(c.opened_at); return !isNaN(t) && t >= since; });
+}
+function renderRunLine() {
+  const since = keep.get('ruri.demoRunSince'), line = $('runLine');
+  line.hidden = runMarker() === null;
+  if (line.hidden) return;
+  $('runLineText').textContent = showAllCases() ? 'Showing all Cases on this server' :
+    'Showing this demo run (since ' + since.slice(11, 16) + ')';
+  $('showAllCases').textContent = showAllCases() ? 'Show this demo run only' : 'Show all Cases';
+}
+$('showAllCases').onclick = () => { keep.set('ruri.demoShowAll', showAllCases() ? '0' : '1'); loadSessions(); };
+let demoRunning = false;
+$('demoRun').onclick = async () => {
+  if (demoRunning) return;
+  demoRunning = true;  // held from the first click, so a second click during the dialog cannot open ten Cases
+  if (!await ask('Open the five standard demo Cases and show only this run\'s Cases? Nothing is deleted.')) { demoRunning = false; return; }
+  const btn = $('demoRun'), prog = $('demoRunProgress'); btn.disabled = true; $('demoRunErr').textContent = '';
+  try {
+    let firstId = null;
+    for (let i = 0; i < DEMO_RUN.length; i++) {
+      const [sid, text] = DEMO_RUN[i], body = { sample_case: sid };
+      if (text) body.application_text = text;
+      prog.textContent = 'Opening ' + (i + 1) + ' of ' + DEMO_RUN.length + ': ' + sid + '…';
+      const j = await getJSON('/v2/engine/cases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (firstId === null) {
+        firstId = j.engine_case_id;
+        const row = (await getJSON('/v2/engine/cases')).cases.find(c => c.case_id === firstId);
+        if (!row || !row.opened_at) throw new Error('The first Case opened, but its start time could not be read.');
+        keep.set('ruri.demoRunSince', row.opened_at); keep.set('ruri.demoShowAll', '0');
+      }
+    }
+    prog.textContent = 'Opened ' + DEMO_RUN.length + ' Cases.';
+  } catch (e) {
+    prog.textContent = '';
+    $('demoRunErr').textContent = 'Stopped: ' + e.message + ' The Cases already opened are kept.';
+  } finally { demoRunning = false; btn.disabled = false; loadSessions(); }
+};
+
 async function loadSessions() {
   const tb = $('sessions');
   try {
     const j = await getJSON('/v2/engine/cases'); tb.replaceChildren();
-    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'None yet. Open a case from the picker or the intake queue.', 'note').colSpan = 7; tb.appendChild(tr); return; }
-    j.cases.slice().reverse().forEach(c => {
-      const tr = el('tr', null, 'pick'); tr.tabIndex = 0;
+    sessionRows = j.cases; renderRunLine();
+    const rows = visibleSessions();
+    if (!rows.length) {
+      const tr = el('tr'); cell(tr, sessionRows.length ? 'No Cases in this demo run yet. Open a scenario above.' : 'None yet. Open a case from the picker or the intake queue.', 'note').colSpan = 7;
+      tb.appendChild(tr); return;
+    }
+    rows.slice().reverse().forEach(c => {
+      const tr = el('tr', null, 'pick'); tr.tabIndex = 0; tr.dataset.caseId = c.case_id;
       cell(tr, c.case_id); cell(tr, c.applicant); const td = el('td'); td.appendChild(pill(c.status)); tr.appendChild(td);
       cell(tr, String(c.visits)); cell(tr, String(c.events), 'hide-sm'); cell(tr, String(c.officer_views), 'hide-sm');
-      cell(tr, (c.more_info_requested ? 'more info requested' : c.officer_decision) +
+      cell(tr, decisionWord(c.more_info_requested ? 'more_info_requested' : c.officer_decision) +
         (c.replies_for_officer ? ' · ' + c.replies_for_officer + ' reply for officer' : ''),
         c.more_info_requested || c.replies_for_officer ? 'more_info_requested' : c.officer_decision);
       const open = () => loadEngineCase(c.case_id);
@@ -633,7 +756,7 @@ async function loadAudit() {
     const head = $('auditHead'); head.replaceChildren();
     head.appendChild(document.createTextNode('Case ' + j.case_id + ' · ' + j.total + ' events · '));
     head.appendChild(el('span', j.verified ? 'hash chain verified' : 'CHAIN BROKEN: ' + j.problems.join('; '), 'pill ' + (j.verified ? 'present' : 'missing')));
-    head.appendChild(document.createTextNode(' · Officer decision: ' + current.officer_decision.replace(/_/g, ' ') + ' (made by a person, never by RuriBot)'));
+    head.appendChild(document.createTextNode(' · Officer decision: ' + decisionWord(current.officer_decision) + ' (made by a person, never by RuriBot)'));
     const sel = $('auditKind');
     if (sel.options.length === 1) ['case_opened', 'documents_submitted', 'lookup', 'extraction', 'check', 'gap', 'flag', 'status_changed',
       'borrower_message', 'loan_file_assembled', 'officer_viewed', 'officer_decision', 'borrower_reply', 'reply_interpreted', 'plan', 'plan_outcome', 'officer_search'].forEach(k => { const o = el('option', k.replace(/_/g, ' ')); o.value = k; sel.appendChild(o); });
@@ -751,7 +874,7 @@ $('heroDemo').onclick = () => { $('demo').scrollIntoView({ behavior: 'smooth', b
 function passageBox(p, extra) {
   const d = el('div', null, 'reply');
   const h = el('div', null); h.appendChild(el('b', p.heading + ' ')); h.appendChild(el('span', p.passage_id, 'chip'));
-  if (p.synthetic) h.appendChild(el('span', 'synthetic sample', 'pill more_info_requested'));
+  if (p.synthetic) h.appendChild(el('span', 'synthetic sample', 'pill'));
   d.appendChild(h);
   d.appendChild(el('div', p.doc_title + (p.source_kind === 'bsp_circular' ? ' · BSP circular' : ' · manual') + (extra || ''), 'note'));
   return d;
@@ -845,7 +968,7 @@ async function loadMetrics() {
     j.cases.slice().reverse().forEach(c => {
       const tr = el('tr', null, 'pick'); tr.tabIndex = 0;
       cell(tr, c.case_id); const td = el('td'); td.appendChild(pill(c.status)); tr.appendChild(td);
-      cell(tr, c.officer_decision, c.officer_decision); cell(tr, dur(c.seconds_to_complete));
+      cell(tr, decisionWord(c.officer_decision), c.officer_decision); cell(tr, dur(c.seconds_to_complete));
       cell(tr, dur(c.seconds_to_first_review), 'hide-sm'); cell(tr, dur(c.officer_review_seconds), 'hide-sm');
       cell(tr, c.items_asked ? c.items_resolved + ' / ' + c.items_asked : '—'); cell(tr, String(c.return_visits));
       cell(tr, yn(c.complete_at_first_review)); cell(tr, c.documents_read == null ? '—' : c.documents_read + ' / ' + c.documents_reused, 'hide-sm');
@@ -910,6 +1033,124 @@ function renderLoop() {
   });
 }
 
+// ---------- loop replay: the latest iteration, read from the recorded Case timeline (plan D6) ----------
+// A replay is a read: one GET of the Case's events, then a timer in the page. It re-renders nothing, logs
+// no officer view and shows only fields the events carry. Code decides every fact; readings are inputs.
+const RB = {
+  plan: ['Plan (code)', 'code'], lookup: ['Look up by ID (code)', 'code'], search: ['Policy search (code)', 'code'],
+  claude: ['Read by Claude', 'reading'], recorded: ['Recorded reading', 'reading'],
+  check: ['Check (code)', 'code'], gap: ['Check (code): gap list', 'code'], flag: ['Check (code): flag for the officer', 'code'],
+  ask: ['Ask the borrower', 'code'], next: ['Next step (code)', 'code'], person: ['Person', 'person'], other: ['Recorded event', 'other']
+};
+const words = s => String(s).replace(/_/g, ' ');
+function replayStep(e) {
+  const p = e.payload || {}, src = e.source || '';
+  let b = 'other', text = words(e.kind), kind = null;
+  if (e.actor === 'planner' && e.kind === 'plan') {
+    b = 'plan'; text = 'Planned ' + (p.steps || []).length + ' step(s) for iteration ' + p.iteration;
+  } else if (e.actor === 'lookup' && e.kind === 'lookup') {
+    const name = src.replace(/^lookup\./, '');
+    b = name === 'search_policy' ? 'search' : 'lookup';
+    text = words(name) + (b === 'search' ? ': ' + (p.hits || []).length + ' manual passage(s) found'
+      : p.found === true ? ': found' : p.found === false ? ': no record found' : '');
+  } else if (e.actor === 'process' && e.kind === 'extraction') {
+    b = /\[live(:[^\]]*)?\]$/.test(src) ? 'claude' : 'recorded';
+    text = (p.file || '') + (p.doc_type ? ' · ' + words(p.doc_type) : '') + (/^process\.reuse_extraction/.test(src) ? ' · reused an earlier reading' : '');
+  } else if (e.actor === 'process' && e.kind === 'check') {
+    b = 'check'; const name = src.replace(/^process\.check:/, '');
+    text = words(name) + (p.result ? ': ' + words(p.result) : Array.isArray(p.gaps) ? ': ' + p.gaps.length + ' gap(s)' : '') + (p.reason ? ' · ' + p.reason : '');
+  } else if (e.actor === 'process' && e.kind === 'gap') {
+    b = 'gap'; text = words(p.item || '') + (p.status ? ': ' + words(p.status) : '');
+  } else if (e.actor === 'process' && e.kind === 'flag') {
+    b = 'flag';  // the flagged text itself is never shown
+    text = p.check === 'document_instructions' ? 'a document contains instruction-like text; it is not shown here and was not obeyed'
+      : words(p.check || '') + (p.kind ? ' · ' + words(p.kind) : '') + (p.outcome ? ' · ' + words(p.outcome) : '');
+  } else if (e.actor === 'solution' && e.kind === 'borrower_message') {
+    b = 'ask'; const live = String(p.generator || '').startsWith('live:');
+    kind = live ? 'reading' : 'code';
+    text = (p.language_used ? 'in ' + langName(p.language_used) + ' · ' : '') + (live ? 'Claude rewrite, validated' : 'template') +
+      (p.needs_translation_review ? ' · needs translation review' : '');
+  } else if (e.actor === 'planner' && e.kind === 'plan_outcome') {
+    b = 'next'; text = p.next ? (NEXT[p.next] || words(p.next)) : '';
+  } else if (e.actor === 'borrower' || e.actor === 'officer') {
+    b = 'person'; text = e.actor + ': ' + words(e.kind);
+  }
+  return { b, kind: kind || RB[b][1], label: RB[b][0], text, cites: e.citations || [] };
+}
+function replayEvents(events) {  // the latest loop iteration: the last plan .. its plan_outcome, plus its visit's borrower message
+  let i = -1;
+  events.forEach((e, ix) => { if (e.actor === 'planner' && e.kind === 'plan') i = ix; });
+  if (i < 0) return { iteration: null, visit: null, evs: [] };
+  const plan = events[i];
+  let j = events.findIndex((e, ix) => ix > i && e.actor === 'planner' && e.kind === 'plan_outcome');
+  if (j < 0) j = events.length - 1;
+  const evs = events.slice(i, j + 1);
+  events.slice(j + 1).forEach(e => { if (e.kind === 'borrower_message' && e.visit === plan.visit) evs.push(e); });
+  return { iteration: (plan.payload || {}).iteration, visit: plan.visit, evs };
+}
+function closeReplay() {
+  if (replayState && replayState.timer) clearTimeout(replayState.timer);
+  replayState = null;
+  const box = $('replay'); box.hidden = true; box.replaceChildren();
+  $('replayBtn').setAttribute('aria-expanded', 'false');
+}
+function replayTo(n) {
+  replayState.shown = Math.min(n, replayState.steps.length);
+  replayState.items.forEach((li, i) => { li.hidden = i >= replayState.shown; li.classList.toggle('now', i === replayState.shown - 1 && replayState.shown < replayState.steps.length); });
+  replayState.end.hidden = replayState.shown < replayState.steps.length;
+  if (replayState.shown >= replayState.steps.length) { replayState.playing = false; if (replayState.timer) clearTimeout(replayState.timer); replayState.timer = null; }
+  if (replayState.playBtn) { replayState.playBtn.textContent = replayState.playing ? 'Pause' : 'Play'; replayState.playBtn.disabled = replayState.shown >= replayState.steps.length; replayState.nextBtn.disabled = replayState.shown >= replayState.steps.length; replayState.allBtn.disabled = replayState.shown >= replayState.steps.length; }
+}
+function replayTick() {
+  if (!replayState || !replayState.playing) return;
+  replayState.timer = setTimeout(() => { if (!replayState) return; replayTo(replayState.shown + 1); replayTick(); }, 1200);
+}
+async function openReplay() {
+  if (!current || !current.engine_case_id) return;
+  if (replayState) { closeReplay(); return; }  // the button toggles
+  const id = current.engine_case_id, box = $('replay'), btn = $('replayBtn');
+  btn.disabled = true;
+  let j;
+  try { j = await getJSON('/v2/engine/cases/' + encodeURIComponent(id) + '/events'); }
+  catch (e) { btn.disabled = false; notice('The replay could not load: ' + e.message, 'warn'); return; }
+  btn.disabled = false;
+  if (!current || current.engine_case_id !== id) return;  // another Case opened meanwhile
+  const it = replayEvents(j.events || []);
+  box.replaceChildren(); box.hidden = false; btn.setAttribute('aria-expanded', 'true');
+  box.appendChild(el('h3', 'Replay of the recorded Case timeline'));
+  if (!it.evs.length) { box.appendChild(el('p', 'No loop iteration is recorded on this Case.', 'note')); replayState = { steps: [], items: [], shown: 0, end: el('div') }; return; }
+  box.appendChild(el('p', 'Iteration ' + it.iteration + ' · visit ' + it.visit + ' · each step as it was logged. Code checks; readings are inputs; a person decides.', 'note'));
+  const lg = el('div', null, 'legend');
+  [['code', 'computed by code'], ['reading', 'a document or message reading, an input'], ['person', 'the borrower or the officer']].forEach(([k, t]) => {
+    const w = el('span', null, 'note'); w.appendChild(el('span', k, 'pill rb ' + k)); w.appendChild(document.createTextNode(' ' + t)); lg.appendChild(w); });
+  box.appendChild(lg);
+  const steps = it.evs.map(replayStep), ol = el('ol'); ol.setAttribute('aria-live', 'polite');
+  const items = steps.map(s => {
+    const li = el('li'); li.appendChild(el('span', s.label, 'pill rb ' + s.kind));
+    if (s.text) li.appendChild(el('span', s.text));
+    if (s.cites.length) { const c = chips(s.cites.slice(0, 4)); if (s.cites.length > 4) c.appendChild(el('span', '+' + (s.cites.length - 4), 'note')); li.appendChild(c); }
+    ol.appendChild(li); return li;
+  });
+  box.appendChild(ol);
+  const end = el('div', null, 'note'); end.style.marginTop = '10px';
+  const last = (current.plans || []).slice(-1)[0];
+  if (last && last.outcome && last.outcome.summary) end.appendChild(el('p', last.outcome.summary + '.', null));
+  end.appendChild(el('p', 'The officer decides on the Loan file below.', null)); end.hidden = true; box.appendChild(end);
+  const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;  // no auto-advance: show it all
+  replayState = { steps, items, end, shown: 0, timer: null, playing: !still };
+  if (!still) {
+    const ctl = el('div', null, 'ctl');
+    replayState.playBtn = el('button', 'Pause', 'alt small'); replayState.nextBtn = el('button', 'Next', 'alt small'); replayState.allBtn = el('button', 'Show all', 'alt small');
+    [replayState.playBtn, replayState.nextBtn, replayState.allBtn].forEach(b => { b.type = 'button'; ctl.appendChild(b); });
+    replayState.playBtn.onclick = () => { replayState.playing = !replayState.playing; if (replayState.timer) clearTimeout(replayState.timer); replayState.timer = null; if (replayState.playing) replayTick(); replayTo(replayState.shown); };
+    replayState.nextBtn.onclick = () => { if (replayState.timer) clearTimeout(replayState.timer); replayState.timer = null; replayTo(replayState.shown + 1); if (replayState.playing) replayTick(); };
+    replayState.allBtn.onclick = () => { if (replayState.timer) clearTimeout(replayState.timer); replayState.timer = null; replayState.playing = false; replayTo(replayState.steps.length); };
+    box.appendChild(ctl);
+    replayTo(1); replayTick();
+  } else replayTo(steps.length);
+}
+$('replayBtn').onclick = openReplay;
+
 function renderReplies() {
   const box = $('lfReplies'); box.replaceChildren();
   if (current.application) {  // the borrower started this Case in chat: their words, as written
@@ -925,7 +1166,7 @@ function renderReplies() {
     const d = el('div', null, 'reply' + (rd.needs_officer ? ' officer' : ''));
     const head = el('div', x.reply_id + ' · visit ' + x.visit + ' · ' + x.at.replace('T', ' ').slice(0, 19) + ' · read by ' + rd.interpreter +
       (x.input === 'voice' ? ' · spoken, then checked by the borrower' : '') + ' ', 'note');
-    if (rd.needs_officer) head.appendChild(el('span', 'needs officer', 'pill more_info_requested'));
+    if (rd.needs_officer) head.appendChild(el('span', 'needs officer', 'pill'));
     d.appendChild(head);
     d.appendChild(highlighted(x.text, rd.links.map(l => l.span)));
     // a translation for the officer: under the borrower's exact words, never instead of them (ADR 0006)
@@ -963,17 +1204,73 @@ function renderReplies() {
 }
 
 function show(j) {
+  closeReplay();
   current = j; roundIx = j.rounds.length - 1;
-  $('case').value = j.case.case_id;
+  clearPending();
+  $('case').value = j.case.case_id; showCaseNote();
   $('readerNote').textContent = 'Case ' + j.engine_case_id + (j.case.opened_via === 'borrower_chat' ? ' · started by the borrower in chat' : '') + ' · reader: ' + j.reader + ' · messages: ' +
     (j.message_mode === 'live' ? 'Claude rewrite (validated)' : 'templates') + ' · as of ' + j.as_of +
     ' · Case timeline: ' + j.audit.events + ' events' + (j.audit.verified ? ', chain verified' : ', CHAIN BROKEN');
   $('toBorrower').href = '/borrower?case=' + encodeURIComponent(j.engine_case_id);
   history.replaceState(null, '', '/?open=' + encodeURIComponent(j.engine_case_id));
   renderOfficer();
+  syncWatchers();
   if (activeView === 'officer') { logOfficerView(); loadSessions(); }
   if (activeView === 'audit') loadAudit();
 }
+
+// ---------- live refresh: reads only (plan D4, D5) ----------
+// Polls never re-render the open Case and never log an officer view: officer_viewed gates decisions,
+// so only a person's click on "Show it" may call show(). The Open cases list is re-read on its own.
+const STALE_TEXT = 'A newer Loan file arrived. Press Show it first.';
+const CHANGED_TEXT = 'This Loan file changed. Press Show it, review it, then decide.';
+let pending = null;  // a newer copy of the open Case, waiting for the officer to press Show it
+let caseWatch = null, watchedId = null, listWatch = null;
+function caseChanged(a, b) {
+  return a.audit.events !== b.audit.events || a.rounds.length !== b.rounds.length ||
+    a.replies.length !== b.replies.length || (a.outbox || []).length !== (b.outbox || []).length;
+}
+function fileIsNewer(j, than) {
+  const a = than.rounds, b = j.rounds;
+  return b.length > a.length || b[b.length - 1].loan_file_sha256 !== a[a.length - 1].loan_file_sha256;
+}
+function isStale() { return !!(pending && current && pending.engine_case_id === current.engine_case_id && fileIsNewer(pending, current)); }
+function clearPending() { pending = null; notice(null); }
+function watchCase() {
+  const id = current && activeView === 'officer' ? current.engine_case_id : null;
+  if (id === watchedId) return;
+  if (caseWatch) caseWatch.stop();
+  caseWatch = null; watchedId = id;
+  if (!id) return;
+  // poll: open Case
+  caseWatch = watch(async () => {
+    const base = current;
+    if (!base || base.engine_case_id !== id) return;
+    const j = await getJSON('/v2/engine/cases/' + encodeURIComponent(id));
+    if (current !== base) return;  // the page moved on while this read was in flight
+    if (!caseChanged(pending || base, j)) return;
+    pending = j;
+    if (fileIsNewer(j, base)) actHint();  // disables Record decision until Show it
+    notice('New activity on this Case', 'info', { label: 'Show it', onClick: () => show(pending) });
+  }, 5000);
+  // end poll
+}
+async function refreshSessions() {  // the list poll: the same read, keeping the officer's scroll and focus
+  const tb = $('sessions'), wrap = tb.closest('.tablewrap'), x = wrap ? wrap.scrollLeft : 0, y = wrap ? wrap.scrollTop : 0;
+  const f = document.activeElement, focusId = f && tb.contains(f) && f.dataset ? f.dataset.caseId : null;
+  await loadSessions();
+  if (wrap) { wrap.scrollLeft = x; wrap.scrollTop = y; }
+  if (focusId && document.activeElement === document.body) {  // focus was on a replaced row and has not moved on
+    const tr = [...tb.rows].find(r => r.dataset.caseId === focusId); if (tr) tr.focus({ preventScroll: true });
+  }
+}
+function syncWatchers() {
+  const onCases = activeView === 'officer';
+  if (onCases && !listWatch) listWatch = watch(refreshSessions, 15000);
+  if (!onCases && listWatch) { listWatch.stop(); listWatch = null; }
+  watchCase();
+}
+syncWatchers();
 
 // ---------- Case review ----------
 async function loadQueue() {
@@ -985,12 +1282,18 @@ async function loadQueue() {
       cell(tr, c.case_id); cell(tr, c.applicant);
       const td = el('td'); td.appendChild(pill(c.status)); tr.appendChild(td);
       cell(tr, String(c.gaps)); cell(tr, c.flags ? c.flags + ' (' + c.flag_kinds.join(', ').replace(/_/g, ' ') + ')' : '0');
-      cell(tr, c.officer_decision, 'hide-sm');
-      const open = () => { $('case').value = c.case_id; startCase(c.case_id); };
+      cell(tr, decisionWord(c.officer_decision), 'hide-sm');
+      // a Case for this scenario is already open in this view: open the newest one instead of a duplicate
+      const open = () => {
+        $('case').value = c.case_id; showCaseNote();
+        const have = visibleSessions().filter(r => r.sample_case === c.case_id).pop();
+        if (have) loadEngineCase(have.case_id); else startCase(c.case_id);
+      };
       tr.onclick = open; tr.onkeydown = e => { if (e.key === 'Enter') open(); };
       tb.appendChild(tr);
     });
-  } catch (e) { tb.replaceChildren(); const tr = el('tr'); cell(tr, 'Could not load queue: ' + e.message).colSpan = 6; tb.appendChild(tr); }
+    if (!j.cases.length) { const tr = el('tr'); cell(tr, 'No synthetic scenarios found.', 'note').colSpan = 6; tb.appendChild(tr); }
+  } catch (e) { tb.replaceChildren(); const tr = el('tr'); cell(tr, 'Could not load the intake queue: ' + e.message).colSpan = 6; tb.appendChild(tr); }
 }
 
 function cited(list, ul) {
@@ -1011,7 +1314,7 @@ function renderOfficer() {
   });
   const meta = $('lfMeta'); meta.replaceChildren(document.createTextNode('Case status '), pill(lf.status),
     document.createTextNode(' · as of ' + lf.as_of + ' · policy v' + lf.policy_version + ' (' + lf.policy_sha256.slice(0, 12) + ') · reader ' + lf.reader + ' · prepared ' + lf.prepared_at));
-  $('lfDecision').textContent = 'Officer decision: ' + j.officer_decision.replace(/_/g, ' ') + (j.open_request ? ' (more information requested)' : '') +
+  $('lfDecision').textContent = 'Officer decision: ' + decisionWord(j.officer_decision) + (j.open_request ? ' (more information requested)' : '') +
     ". RuriBot prepares this file and produces no score; the file goes to Higala's underwriting rules as today, and the loan officer decides.";
   renderAction();
   cited(lf.applicant_summary, $('lfSummary'));
@@ -1061,7 +1364,6 @@ function renderOfficer() {
 }
 
 // ---------- Officer decision: a person records their decision on the file they opened ----------
-const ACT = { approved: 'Approved', declined: 'Declined', more_info_requested: 'More info requested' };
 let actFor = null;  // loan-file hash the form was built for: keep the officer's input across re-renders
 function actChoice() { const s = document.querySelector('input[name=act]:checked'); return s ? s.value : null; }
 function actHint() {
@@ -1072,7 +1374,13 @@ function actHint() {
     : c === 'approved' && last.status !== 'ready_for_review' ? '(required: this file is ' + last.status.replace(/_/g, ' ') + ')'
     : '(optional; added to the Case timeline)';
   $('actSubmit').textContent = c === 'more_info_requested' ? 'Send request to borrower' : 'Record decision';
+  // stale-file guard (plan D5): recomputed on every render, so it can't drift from what is on screen
+  const stale = isStale();
+  $('actSubmit').disabled = submitting || stale;
+  if (stale && $('actErr').textContent !== CHANGED_TEXT) $('actErr').textContent = STALE_TEXT;
+  if (!stale && $('actErr').textContent === STALE_TEXT) $('actErr').textContent = '';
 }
+let submitting = false;
 document.querySelectorAll('input[name=act]').forEach(r => r.onchange = actHint);
 
 function renderAction() {
@@ -1080,7 +1388,7 @@ function renderAction() {
   const closed = j.officer_decision !== 'pending';
   $('actForm').hidden = closed || !onLatest || !!j.open_request;
   $('actNote').textContent = closed
-    ? 'Case closed: ' + ACT[j.officer_decision].toLowerCase() + ' by a loan officer. No further visits or decisions; open a new case for a new application.'
+    ? 'Case closed. Officer decision: ' + decisionWord(j.officer_decision) + ' (recorded by a loan officer). No further visits or decisions; open a new case for a new application.'
     : j.open_request
       ? 'More information was requested on visit ' + j.open_request.visit + '. Waiting for the borrower; their documents start a new visit, which RuriBot checks again before it comes back here.'
       : !onLatest
@@ -1115,8 +1423,9 @@ function renderAction() {
 }
 
 $('actSubmit').onclick = async () => {
-  if (!current) return;
+  if (!current || submitting) return;
   $('actErr').textContent = '';
+  if (isStale()) { $('actErr').textContent = STALE_TEXT; return; }
   const who = $('officer').value.trim(), choice = actChoice(), reason = $('actReason').value.trim();
   const last = current.rounds[current.rounds.length - 1];
   if (!who) { $('actErr').textContent = 'Enter your officer name above.'; return; }
@@ -1127,19 +1436,32 @@ $('actSubmit').onclick = async () => {
   const uw = $('actUw').checked;
   if (choice !== 'more_info_requested' && !uw) { $('actErr').textContent = "Confirm you reviewed this Loan file's result in Higala's underwriting rules."; return; }
   if (choice !== 'more_info_requested' &&
-      !confirm(ACT[choice] + ': ' + current.case.applicant + ' (' + current.engine_case_id + ').\n\nThis closes the case and is written to the Case timeline permanently.')) return;
+      !await ask(ACT[choice] + ': ' + current.case.applicant + ' (' + current.engine_case_id + ').\n\nThis closes the case and is written to the Case timeline permanently.', ACT[choice])) return;
+  if (isStale()) { $('actErr').textContent = STALE_TEXT; return; }  // a poll found a newer file while the dialog was open
   const base = '/v2/engine/cases/' + encodeURIComponent(current.engine_case_id);
   const post = (path, body) => getJSON(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  $('actSubmit').disabled = true;
+  submitting = true; $('actSubmit').disabled = true;
   try {
     // a decision must follow this officer opening this exact file version
-    if (!current.officer_views.some(v => v.officer === who && v.loan_file_sha256 === last.loan_file_sha256))
-      current = await post('/officer-view', { officer: who });
+    if (!current.officer_views.some(v => v.officer === who && v.loan_file_sha256 === last.loan_file_sha256)) {
+      const seen = await post('/officer-view', { officer: who });
+      if (fileIsNewer(seen, current)) {  // a newer file than the one on screen: never decide on it unseen
+        pending = seen; $('actErr').textContent = CHANGED_TEXT;
+        notice('New activity on this Case', 'info', { label: 'Show it', onClick: () => show(pending) });
+        return;
+      }
+      current = seen;
+    }
     show(await post('/officer-decision', { officer: who, decision: choice, loan_file_sha256: last.loan_file_sha256, reason, items,
       underwriting_reviewed: choice !== 'more_info_requested' && uw }));
     loadSessions();
-  } catch (e) { $('actErr').textContent = e.message; }
-  finally { $('actSubmit').disabled = false; }
+  } catch (e) {
+    // the server's 409 is the backstop: the file changed before a poll saw it (case_engine: "the loan file changed")
+    const changed = /loan file changed/i.test(e.message);
+    $('actErr').textContent = changed ? CHANGED_TEXT : e.message;
+    if (changed && caseWatch) caseWatch.now();  // read the newer file now, so Show it appears
+  }
+  finally { submitting = false; $('actSubmit').disabled = isStale(); }
 };
 
 $('copyMd').onclick = async () => {

@@ -85,3 +85,29 @@ def test_the_presenter_can_check_what_this_phone_supports_without_recording(clie
     check = page[page.index("$('phoneCheckBtn').onclick"):page.index("// a follow-up that left the app")]
     assert "SR.available" in check and "localService" in check
     assert ".start(" not in check and "getUserMedia" not in check   # it reads capabilities, never listens
+
+
+# Eval case 32 (plan 2026-12-02-demo-hardening, prompt 06): the Borrower view refreshes on its own,
+# asks in the page instead of a native dialog, and its refresh never writes to the Case.
+def test_eval32_borrower_page_polls_asks_in_page_and_has_no_native_dialog(client):
+    page = _page(client)
+    for marker in ("watch(", "ask(", "newMessage", "stopYes", "stopNo", "somethingWrong"):
+        assert marker in page, marker
+    assert "confirm(" not in page
+
+
+def test_eval32_borrower_refresh_reads_write_nothing(monkeypatch, tmp_path, client):
+    from conftest import officer_env, sign_in_officer
+    monkeypatch.setenv("DEMO_OFFLINE", "1")
+    officer_env(monkeypatch, tmp_path)
+    r = client.post("/v2/engine/cases", json={"sample_case": "C10"})
+    assert r.status_code == 201, r.text[:300]
+    cid = r.json()["engine_case_id"]
+    for _ in range(5):  # anonymous, as the Borrower view polls
+        assert client.get(f"/v2/engine/cases/{cid}").status_code == 200
+    sign_in_officer(client)
+    before = client.get(f"/v2/engine/cases/{cid}/events").json()["total"]
+    for _ in range(5):
+        assert client.get(f"/v2/engine/cases/{cid}").status_code == 200
+    after = client.get(f"/v2/engine/cases/{cid}/events").json()["total"]
+    assert after == before

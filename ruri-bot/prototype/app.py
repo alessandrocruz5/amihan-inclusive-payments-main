@@ -506,6 +506,10 @@ def _cases_file():
     return json.loads((SAMPLES_20 / "cases.json").read_text())
 
 
+def _scenarios():
+    return json.loads((SAMPLES_20 / "expected_20.json").read_text())
+
+
 def _followups():
     p = SAMPLES_20 / "followups" / "followups.json"
     return json.loads(p.read_text())["cases"] if p.is_file() else {}
@@ -602,10 +606,13 @@ class EvaluateRequest(BaseModel):
 
 @app.get("/v2/cases")
 def v2_cases():
-    data, fu = _cases_file(), _followups()
-    return {"as_of": data["as_of"], "synthetic": True,
+    data, fu, sc = _cases_file(), _followups(), _scenarios()
+    # only the scenario's label (category, note); the expected result stays on the server
+    labels = {cid: {"category": e.get("category"), "note": e.get("note")} for cid, e in sc["cases"].items()}
+    return {"as_of": data["as_of"], "synthetic": True, "categories": dict(sc["categories"]),
             "cases": [{"case_id": c["case_id"], "applicant": c["applicant"], "preferred_language": c["preferred_language"],
-                       "documents": len(c["files"]), "followup_available": c["case_id"] in fu}
+                       "documents": len(c["files"]), "followup_available": c["case_id"] in fu,
+                       **labels.get(c["case_id"], {"category": None, "note": None})}
                       for c in data["cases"]]}
 
 

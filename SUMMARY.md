@@ -35,6 +35,7 @@ Full run and deploy steps are in [ruri-bot/prototype/README.md](ruri-bot/prototy
 | `ruri-bot/prototype/samples/`, `samples_20/` | Synthetic documents and expected results |
 | `CLAUDE.md` | Project rules and evaluation targets |
 | `evals.md` | How to run the checks and what passes |
+| `docs/demo/pitch-runbook.md` | The presenter's runbook for a live pitch |
 | `docs/officer-accounts.md` | How to sign in and manage officer accounts |
 | `docs/adr/` | Decisions, including officer accounts (0003) |
 | `docs/features/2026-11-30-agent-loop-and-ui.md` | Latest feature changes and known gaps |
@@ -45,3 +46,4 @@ Full run and deploy steps are in [ruri-bot/prototype/README.md](ruri-bot/prototy
 - **Your Windows machine:** the live-mode tests cannot import the `anthropic` package when the venv sits in a deep folder (paths over 260 characters). See `evals.md` section 1.
 - **Live site (Vercel + Neon):** Cases persist across sign-outs and restarts, and every Case timeline verifies. Officers sign in with their own accounts; the Borrower view is open.
 - **Known gaps:** borrower chat and borrower-started applications don't require the synthetic-data acknowledgement; the open Borrower view lets anyone with the link open a Case (caps and the synthetic-data notice are the guard); no test covers real documents; no timed follow-up, Higala integration or BSP circulars yet.
+- **Demo hardening (2026-12-02):** the officer screen has Start a new demo run, a labelled scenario switcher, live refresh that never writes, and Replay the loop; the Borrower view refreshes on its own. The presenter's runbook is in [docs/demo/pitch-runbook.md](docs/demo/pitch-runbook.md) (eval cases 29–32).

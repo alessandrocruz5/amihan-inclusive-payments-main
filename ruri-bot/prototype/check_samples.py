@@ -8,7 +8,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
+BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8080"
 SAMPLES = Path(__file__).parent / "samples"
 expected = json.loads((SAMPLES / "expected.json").read_text())
 

@@ -9,6 +9,8 @@
   --accent:#3ccf8e; --accent-ink:#11764f; --accent-deep:#0b4f36; --accent-band:#1e8f62;
   --accent-wash:#e8f8f1; --on-accent:#0c2a1e;
   --green:#1d7a46; --green-wash:#e6f2eb; --amber:#8a4b00; --amber-wash:#fbf0e1;
+  --amber-edge:#e9c896; --amber-line:#f0d29a; --amber-deep:#5e3300; --red-line:#f3b8b2;
+  --on-dark-2:rgba(255,255,255,.78); --on-dark-fill:rgba(255,255,255,.12); --on-dark-fill-2:rgba(255,255,255,.2); --on-dark-line:rgba(255,255,255,.28);
   --sans: "Segoe UI", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --gutter: clamp(16px, 3.2vw, 40px);
@@ -119,9 +121,15 @@ button.alt, a.btn.alt { background:var(--paper); color:var(--ink); border-color:
 button.alt:hover, a.btn.alt:hover { background:var(--ink); border-color:var(--ink); color:var(--paper); box-shadow:none; }
 button.small { padding:6px 14px; font-size:13.5px; }
 button:disabled { background:var(--paper-2); color:var(--ink-3); border-color:var(--hair); cursor:wait; box-shadow:none; }
+/* officer screen (body.officer): the same three classes, in Higala's look. The Borrower view keeps its own. */
+body.officer button.alt, body.officer a.btn.alt { background:var(--paper); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--hair); }
+body.officer button.alt:hover, body.officer a.btn.alt:hover { background:var(--paper-2); color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--ink-3); }
+body.officer button.small, body.officer a.btn.small { padding:7px 14px; font-size:13.5px; }
+body.officer .band button { height:40px; padding:0 18px; background:var(--on-dark-fill); color:var(--on-accent); box-shadow:inset 0 0 0 1px var(--on-dark-line); }
+body.officer .band button:hover { background:var(--on-dark-fill-2); color:var(--on-accent); }
 
 #banner { padding:12px 16px; margin-bottom:20px; font-size:14px; border:1px solid var(--hair); border-radius:var(--r); background:var(--paper); color:var(--ink); }
-#banner.offline { border-color:#e9c896; background:var(--amber-wash); color:#5e3300; }
+#banner.offline { border-color:var(--amber-edge); background:var(--amber-wash); color:var(--amber-deep); }
 .err { color:var(--red-ink); font-weight:600; margin-top:12px; }
 .err:empty { display:none; }
 .note { color:var(--ink-3); font-size:14px; }
@@ -168,7 +176,7 @@ ul.cited li::before { content:""; position:absolute; left:2px; top:.55em; width:
 .thumbs img { width:100%; aspect-ratio:3 / 2; height:auto; object-fit:cover; border:1px solid var(--hair); border-radius:8px; display:block; background:var(--paper); }
 .bubble.borrower .thumbs img { border-color:rgba(255,255,255,.5); }
 /* synthetic-data notice and acknowledgement at every upload place (ticket 06) */
-.datanotice { border:1px solid #e9c896; border-radius:var(--r-sm); background:var(--amber-wash); color:#5e3300; padding:10px 14px; font-size:14px; max-width:68ch; margin:14px 0 0; }
+.datanotice { border:1px solid var(--amber-edge); border-radius:var(--r-sm); background:var(--amber-wash); color:var(--amber-deep); padding:10px 14px; font-size:14px; max-width:68ch; margin:14px 0 0; }
 .datanotice b { color:#3d2100; }
 label.ack { display:flex; gap:10px; align-items:flex-start; font-weight:600; margin:12px 0 0; max-width:60ch; cursor:pointer; }
 label.ack input { flex:none; margin:1px 0 0; }
@@ -193,3 +201,12 @@ label.ack input { flex:none; margin:1px 0 0; }
 .composer .send { display:flex; gap:10px; align-items:flex-end; }
 .composer textarea { border-radius:22px; padding:12px 18px; font-size:16px; min-height:48px; }
 .composer .send button { flex:none; height:48px; padding:0 22px; }
+
+/* Shared in-page dialog (ask) and status line (notice) */
+dialog#ruriAsk { border:1px solid var(--band); border-radius:var(--r); padding:20px 22px; width:min(32rem, calc(100vw - 32px)); background:var(--paper); color:var(--ink); box-shadow:var(--shadow-lg); }
+dialog#ruriAsk::backdrop { background:rgba(18,18,18,.45); }
+dialog#ruriAsk .ask-text { margin:0 0 18px; font-size:1.05rem; line-height:1.5; white-space:pre-line; }
+dialog#ruriAsk .ask-row { display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; }
+#ruriNotice { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:50; max-width:min(40rem, calc(100vw - 32px)); display:flex; gap:12px; align-items:center; padding:10px 14px; border:1px solid var(--hair); border-radius:var(--r-sm); background:var(--paper); color:var(--ink); box-shadow:var(--shadow-lg); }
+#ruriNotice[hidden] { display:none; }
+#ruriNotice.warn { border-color:var(--amber); background:var(--amber-wash); color:var(--amber); }

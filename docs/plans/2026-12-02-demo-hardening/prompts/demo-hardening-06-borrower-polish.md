@@ -3,7 +3,7 @@ type: prompt
 plan: "[[2026-12-02-demo-hardening]]"
 id: 06
 unit:
-status: todo
+status: done
 model: sonnet
 effort: medium
 depends_on: [02]

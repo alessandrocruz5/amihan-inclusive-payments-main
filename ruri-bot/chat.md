@@ -356,7 +356,7 @@
 
   How to open it
 
-  The server is running now, so open http://127.0.0.1:8000 and press Use the 
+  The server is running now, so open http://127.0.0.1:8080 and press Use the 
   synthetic sample set. The page shows an orange "OFFLINE DEMO" banner.
 
   For live mode with your key, stop the demo server and restart:
@@ -417,7 +417,7 @@
 
 ✻ Churned for 2m 55s · done 4:22 PM
 
-※ recap: The goal is a prototype that turns a farmer's uploaded documents into one gap list for loan officers. It's built and running offline at http://127.0.0.1:8000, so your next step is to run it with your API key to test the real Claude reading. (turn off recaps in /config)
+※ recap: The goal is a prototype that turns a farmer's uploaded documents into one gap list for loan officers. It's built and running offline at http://127.0.0.1:8080, so your next step is to run it with your API key to test the real Claude reading. (turn off recaps in /config)
 
 ❯ how do i export this chat? save it in this folder                             
 

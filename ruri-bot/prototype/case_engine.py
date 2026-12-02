@@ -200,6 +200,7 @@ class CaseState(_Strict):
     open_needs: tuple[dict, ...] = ()       # what the file still needs, from the latest plan outcome
     loop: dict = {}                         # loop metrics for pilot reporting
     opened_via: str = "officer_screen"      # who started the Case: an officer, or the borrower applying by chat
+    opened_at: Optional[str] = None         # the case_opened event's "at" (PH time ISO)
     application: Optional[dict] = None      # the borrower's application message, as written (borrower_chat only)
     outbox: tuple[dict, ...] = ()           # borrower follow-ups on their way out of the app: queued, sent, held, cancelled
 
@@ -1462,7 +1463,7 @@ class CaseEngine:
                          replies=tuple(reply_log), replies_for_officer=len(pending),
                          pending_questions=tuple(pending), plans=tuple(plans), open_needs=tuple(open_needs),
                          loop=_loop_metrics(plans, open_needs),
-                         opened_via=o.get("opened_via", "officer_screen"), application=application,
+                         opened_via=o.get("opened_via", "officer_screen"), opened_at=evs[0].at, application=application,
                          outbox=tuple(outbox.values()))
 
     def metrics(self, case_id: str) -> metrics_mod.CaseMetrics:
@@ -1549,5 +1550,5 @@ class CaseEngine:
                         "more_info_requested": st.open_request is not None,
                         "replies": len(st.replies), "replies_for_officer": st.replies_for_officer,
                         "next": st.plans[-1]["outcome"]["next"] if st.plans and st.plans[-1]["outcome"] else None,
-                        "loop": st.loop})
+                        "loop": st.loop, "opened_at": st.opened_at})
         return out

@@ -104,6 +104,14 @@ Each teammate names their own functions, files, and folders. The team notes give
 
 ---
 
+## Commands
+Run from `ruri-bot/prototype` (Windows: `.venv/Scripts/python`):
+- **Test:** `DEMO_OFFLINE=1 .venv/bin/python -m pytest -q` (needs `node` for `tests/test_js_behaviour.py`; it skips without it).
+- **Run the app:** `DEMO_OFFLINE=1 .venv/bin/python -m uvicorn app:app --port 8000`
+- **Lint / build:** none configured.
+
+---
+
 ## Coding & Testing Conventions
 - **Backward compatibility:** Keep RuriBot's existing 6-document demo mode working at all times as a regression baseline.
 - **Structured outputs:** All agent tool calls, MCP tool inputs and outputs, and layer outputs conform to strict typed schemas (JSON/Pydantic/Go structs/TypeScript), so citations and flags are machine-verifiable.

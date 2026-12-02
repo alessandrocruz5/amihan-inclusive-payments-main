@@ -173,8 +173,8 @@ cd ruri-bot/prototype
 # R1: offline sample set end to end through a real server
 DEMO_OFFLINE=1 .venv/bin/uvicorn app:app --port 8000 &  SERVER=$!; sleep 2
 .venv/bin/python check_samples.py                 # PASS
-curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/docs           # 404
-curl -sI localhost:8000/ | grep -i -e content-security-policy -e x-content-type-options
+curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/docs           # 404
+curl -sI localhost:8080/ | grep -i -e content-security-policy -e x-content-type-options
 kill $SERVER
 
 # R3/R6: DB-backed tests against a throwaway Postgres (local, or a Neon dev branch)

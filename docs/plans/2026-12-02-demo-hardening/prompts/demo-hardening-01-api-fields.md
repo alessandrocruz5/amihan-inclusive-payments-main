@@ -3,7 +3,7 @@ type: prompt
 plan: "[[2026-12-02-demo-hardening]]"
 id: 01
 unit:
-status: todo
+status: done
 model: opus
 effort: high
 depends_on: []
@@ -57,4 +57,4 @@ DEMO_OFFLINE=1 .venv/bin/python -m pytest -q tests/test_demo_run.py
 DEMO_OFFLINE=1 .venv/bin/python -m pytest -q
 for f in check_case_engine check_planner check_replies check_application; do DEMO_OFFLINE=1 .venv/bin/python $f.py; done
 ```
-- `curl -s localhost:8000/v2/cases | python3 -m json.tool | head -30` (with the app running offline) shows `category` and `note` on C01, and no `expected_status` anywhere.
+- `curl -s localhost:8080/v2/cases | python3 -m json.tool | head -30` (with the app running offline) shows `category` and `note` on C01, and no `expected_status` anywhere.

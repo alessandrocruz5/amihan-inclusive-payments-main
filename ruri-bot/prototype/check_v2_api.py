@@ -24,7 +24,7 @@ from app import _without_document_text  # the server's own rule for what is docu
 ARGS = sys.argv[1:]
 OFFICER = ARGS[ARGS.index("--officer") + 1] if "--officer" in ARGS else None
 POSITIONAL = [a for i, a in enumerate(ARGS) if a != "--officer" and (i == 0 or ARGS[i - 1] != "--officer")]
-BASE = (POSITIONAL[0] if POSITIONAL else "http://127.0.0.1:8000").rstrip("/")
+BASE = (POSITIONAL[0] if POSITIONAL else "http://127.0.0.1:8080").rstrip("/")
 OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 HERE = Path(__file__).parent
 S = HERE / "samples_20"

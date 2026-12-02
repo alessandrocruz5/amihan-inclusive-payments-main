@@ -34,12 +34,82 @@ const LANG = { en:'English', tl:'Tagalog', ceb:'Cebuano', taglish:'Taglish', ilo
 function langName(code) { return LANG[code] || code; }
 // Demo mode banner: says how documents are read on this server.
 function statusBanner(onStatus) {
-  fetch('/status').then(r => r.json()).then(s => {
+  const down = () => {
+    const b = $('banner'); if (!b) return;
+    b.hidden = false; b.className = 'offline';
+    b.textContent = 'Could not reach the server. Check the connection, then reload.';
+  };
+  fetch('/status').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(s => {
     const b = $('banner'); if (!b) return; b.hidden = false;
     if (s.mode === 'live') { b.className = ''; b.textContent = 'Live: documents are read by ' + s.model + '. Use synthetic documents only until compliance clears data handling.'; }
     else if (s.mode === 'offline') { b.className = 'offline'; b.textContent = 'Offline demo: answers come from sample sidecar files, not a model. Only synthetic samples work.'; }
     else { b.className = 'offline'; b.textContent = 'Offline: no API key, so documents are read from synthetic sidecar files and messages come from templates.'; }
     if (s.case_store === 'temporary') b.textContent += ' Demo storage: cases are kept only until this server restarts, and five synthetic cases are opened when it starts.';
     if (onStatus) onStatus(s);
-  }).catch(() => {});
+  }).catch(down);
+}
+// Visibility-aware poller (reads only). Runs fn every ms while the tab is visible, never overlaps
+// runs, doubles the wait after a failure (up to 60 s) and returns to ms after a success.
+function watch(fn, ms) {
+  let timer = null, running = false, stopped = false, wait = ms;
+  const visible = () => document.visibilityState === 'visible';
+  function schedule() { if (stopped) return; clearTimeout(timer); timer = setTimeout(tick, wait); }
+  async function run() {
+    if (running || stopped) return;
+    running = true;
+    try { await fn(); wait = ms; } catch (_) { wait = Math.min(wait * 2, 60000); }
+    finally { running = false; }
+  }
+  async function tick() { if (visible()) await run(); schedule(); }
+  function onVisible() { if (visible() && !stopped) { clearTimeout(timer); run().then(schedule); } }
+  document.addEventListener('visibilitychange', onVisible);
+  schedule();
+  return {
+    stop() { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); },
+    now() { return run(); },
+  };
+}
+// In-page replacement for confirm(): resolves true on OK, false on Cancel, Escape or a backdrop click.
+function ask(text, okLabel = 'OK', cancelLabel = 'Cancel') {
+  let d = $('ruriAsk');
+  if (!d) {
+    d = el('dialog'); d.id = 'ruriAsk';
+    d.appendChild(el('p', '', 'ask-text'));
+    const row = el('div', null, 'ask-row');
+    row.appendChild(el('button', '', 'ask-cancel'));
+    row.appendChild(el('button', '', 'ask-ok'));
+    d.appendChild(row);
+    document.body.appendChild(d);
+  }
+  d.querySelector('.ask-text').textContent = text;
+  const ok = d.querySelector('.ask-ok'), cancel = d.querySelector('.ask-cancel');
+  ok.textContent = okLabel; cancel.textContent = cancelLabel;
+  ok.type = 'button'; cancel.type = 'button';
+  return new Promise(resolve => {
+    const done = v => { d.onclose = null; d.onclick = null; ok.onclick = null; cancel.onclick = null; if (d.open) d.close(); resolve(v); };
+    ok.onclick = () => done(true);
+    cancel.onclick = () => done(false);
+    d.oncancel = e => { e.preventDefault(); done(false); };
+    d.onclick = e => { if (e.target === d) done(false); };
+    d.showModal();
+    cancel.focus();
+  });
+}
+// One shared status line at the bottom of the page. notice(null) hides it.
+function notice(text, kind = 'info', action) {
+  let n = $('ruriNotice');
+  if (!n) {
+    n = el('div'); n.id = 'ruriNotice'; n.setAttribute('role', 'status'); n.setAttribute('aria-live', 'polite');
+    n.hidden = true; document.body.appendChild(n);
+  }
+  n.textContent = '';
+  if (text == null) { n.hidden = true; return; }
+  n.className = kind === 'warn' ? 'warn' : 'info';
+  n.appendChild(el('span', text));
+  if (action && action.label) {
+    const b = el('button', action.label); b.type = 'button';
+    b.onclick = () => { n.hidden = true; if (action.onClick) action.onClick(); };
+    n.appendChild(b);
+  }
+  n.hidden = false;
 }

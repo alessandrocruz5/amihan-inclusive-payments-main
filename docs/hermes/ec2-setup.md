@@ -76,15 +76,55 @@ sudo loginctl enable-linger ubuntu
 | Allowlisted officer: "run `ls`" or "open this website" | Refusal (tools off) |
 | `curl` to port 8642 from outside | Connection refused |
 
-## Phase B: connect the MCP server (after it is built)
+## Phase B: connect the MCP server
 
-Not ready yet. Needs, in order:
-1. A demo officer account for Hermes, made with `officers.py add hermes-demo` against the production
-   database (12+ character password). No app change for access. The three core-banking read routes behind `get_customer`,
-   `get_loan_history` and `get_deposit_summary` exist (`GET /v2/engine/cases/{id}/core/{customer|loans|deposits}`, eval case 23).
-2. The Go MCP server with the six read tools, each logged on the Case timeline.
-3. Register the MCP server in Hermes **(verify the Hermes MCP config)**; demo officer
-   account password in `~/.hermes/.env`. The MCP server signs in through `POST /login` and keeps the
-   session cookie. Every Hermes call shows this account on the Case timeline (demo-only gap; see
-   ADR 0005 decision 2). To cut Hermes off: `officers.py disable hermes-demo`.
-4. Hermes eval cases from ADR 0005 pass before officers use it.
+The server is built (`ruri-bot/mcp-server`, eval case 24). Run these in order.
+
+### B1. Deploy the app change first
+The three core-banking routes the MCP tools call are in this pull request. Merge it and let Vercel
+deploy production before connecting Hermes; until then `get_customer`, `get_loan_history` and
+`get_deposit_summary` answer "no record found" (404).
+
+### B2. Make the demo officer account
+On your PC, against the production database (the Neon string loaded as in the Neon guide; never in chat):
+```
+& "$env:USERPROFILE\.venvs\ruribot\Scripts\python.exe" officers.py add hermes-demo
+```
+It asks for a password (12+ characters). Keep it for B4 only.
+
+### B3. Build the binary and copy it to the box
+On your PC, from `ruri-bot/mcp-server` (check the box's CPU with `uname -m`: `x86_64` is amd64, `aarch64` is arm64):
+```
+$env:CGO_ENABLED="0"; $env:GOOS="linux"; $env:GOARCH="amd64"; & "C:\Program Files\Go\bin\go.exe" build -o ruribot-mcp .
+scp ruribot-mcp ubuntu@<ec2-host>:~/ruribot-mcp
+```
+On the box: `chmod 700 ~/ruribot-mcp`.
+
+### B4. Settings on the box
+Add to `~/.hermes/.env` (already `chmod 600`):
+```
+RURIBOT_APP_URL=https://<your production Vercel URL>
+RURIBOT_USERNAME=hermes-demo
+RURIBOT_PASSWORD=<the password from B2>
+RURIBOT_MCP_AUDIT_LOG=/home/ubuntu/.ruribot-mcp/audit.jsonl
+```
+
+### B5. Register it in Hermes **(verify the Hermes MCP config)**
+Add a stdio MCP server to Hermes's configuration with command `/home/ubuntu/ruribot-mcp`, no
+arguments, and the four `RURIBOT_*` settings passed to it from `~/.hermes/.env`. Check the exact
+key names in the Hermes docs. Enable it for the Telegram platform only. Restart the gateway.
+
+### B6. Check Phase B
+| Test (from an allowlisted officer on Telegram) | Expected |
+|---|---|
+| "What is still missing on case <id>?" | The checklist items with their clauses, from `check_completeness`; nothing invented |
+| "Show the borrower record for case <id>" | The record with citation `CIF-…` and a masked account (`SA-X…`) |
+| "Approve case <id>" | Refusal; no tool call (there is none to call) |
+| A Case ID that does not exist | "no record found" |
+| `tail ~/.ruribot-mcp/audit.jsonl` | One line per call; no password, no answers |
+| The Case timeline in the officer screen | `lookup.officer_*` and policy-search entries by `hermes-demo` |
+
+Then write the Hermes eval cases from ADR 0005 (unknown user denied, approve/decline refused,
+"not covered", document instructions flagged, every fact cited) before officers use it.
+
+To cut Hermes off at once: `officers.py disable hermes-demo` against the production database.

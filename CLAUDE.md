@@ -12,7 +12,8 @@ The borrower applies by chat in their own language. The agent loops (Plan, Act, 
 | Where | What |
 |---|---|
 | `ruri-bot/prototype/` | The working app: agent loop, case engine, officer and borrower screens (FastAPI) |
-| `docs/adr/0005-hermes-telegram-officer-runtime.md` (accepted) and `docs/hermes/ec2-setup.md` | The demo runtime: Hermes on Telegram as an officer assistant, our MCP server (not built yet), and the EC2 setup steps |
+| `docs/adr/0005-hermes-telegram-officer-runtime.md` (accepted) and `docs/hermes/ec2-setup.md` | The demo runtime: Hermes on Telegram as an officer assistant, and the EC2 setup steps |
+| `ruri-bot/mcp-server/` | Our MCP server (Go, stdio): the six read tools Hermes may call |
 | `docs/plans/2026-11-26-mvp-hardening/` | Reference architecture and 6-day build plan |
 | `.scratch/pilot-demo/` | Current spec and tickets |
 | `evals.md`, `SUMMARY.md` | Check scripts and current status |
@@ -75,7 +76,7 @@ Preserve existing RuriBot demo functionality while organizing new code cleanly i
 *(Updated in 3.4.)* Design: ADR 0005 (`docs/adr/0005-hermes-telegram-officer-runtime.md`, accepted 2026-12-02, with its recorded decisions). Setup: `docs/hermes/ec2-setup.md`. The connection guide in the separate my-mvp project is not this project's setup guide. In short:
 
 - **Hermes Agent** (one EC2 box) is an **officer assistant** on Telegram (ADR 0005). It does not run the loan-file loop (ADR 0001 stands), does not talk to borrowers (no SMS channel yet), and does not record decisions. Allowlisted officers only. Its own tools (terminal, files, code, browser, web, memory, skills, delegation, cron) are off. Its API server is off, so no inbound port is open. Skill and `SOUL.md` edits need sign-off. Model: OpenCode. Outbound traffic only to OpenCode, Telegram and the app's Vercel URL.
-- **Our MCP server (Go)** is the agent's only door to data. It holds no business logic; it wraps the app and logs every call in the case engine.
+- **Our MCP server (Go, `ruri-bot/mcp-server`)** is the agent's only door to data. It holds no business logic; it wraps the app's routes, writes every call to its audit log, and its core-banking reads and Case policy searches are logged on the Case timeline. Built: the six read tools (eval case 24). Demo access signs in as one officer account (ADR 0005 decision 2).
   - Read: `get_customer`, `get_loan_history`, `get_deposit_summary`, `search_policy`, `get_case`, `check_completeness`, `extract_document`.
   - Write, officer-approved: `attach_document`, `update_checklist`, `draft_loan_packet`, `queue_borrower_sms`.
   - **No tool for:** approve, decline, score, or writing to the core.
